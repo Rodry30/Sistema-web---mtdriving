@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DB } from '../types';
 import { guardar } from './repositorio';
 
-export type GuardarRemoto = (db: DB) => Promise<void>;
+export type GuardarRemoto = (db: DB, restauracion?: boolean) => Promise<void>;
 
 export function usePersistencia(db: DB, inicial?: DB, crearGuardado?: () => GuardarRemoto) {
   const [guardarRemoto] = useState(() => crearGuardado?.());
@@ -11,13 +11,40 @@ export function usePersistencia(db: DB, inicial?: DB, crearGuardado?: () => Guar
   const [guardando, setGuardando] = useState(false);
   const [errorGuardado, setErrorGuardado] = useState('');
   const [reintentos, setReintentos] = useState(0);
+  const [confirmando, setConfirmando] = useState(false);
+  const confirmacionActiva = useRef(false);
+
+  const confirmar = useCallback(async (base: DB, siguiente: DB, aplicar: () => void, restauracion = false) => {
+    if (confirmacionActiva.current) throw new Error('Hay un guardado en curso.');
+    confirmacionActiva.current = true;
+    setConfirmando(true);
+    try {
+      await cola.current;
+      if (guardarRemoto) {
+        if (!restauracion && confirmado.current !== base) {
+          throw new Error('Hay cambios pendientes. Confirma su guardado o recarga la página antes de continuar.');
+        }
+        await guardarRemoto(siguiente, restauracion);
+      } else if (!guardar(siguiente)) {
+        throw new Error('No se pudo guardar en el navegador.');
+      }
+      confirmado.current = siguiente;
+      setErrorGuardado('');
+      aplicar();
+    } finally {
+      confirmacionActiva.current = false;
+      setConfirmando(false);
+    }
+  }, [guardarRemoto]);
 
   useEffect(() => {
+    if (confirmando || confirmado.current === db) return;
     if (!guardarRemoto) {
-      setErrorGuardado(guardar(db) ? '' : 'No se pudo guardar en el navegador. Exporta un respaldo.');
+      const guardado = guardar(db);
+      if (guardado) confirmado.current = db;
+      setErrorGuardado(guardado ? '' : 'No se pudo guardar en el navegador. Exporta un respaldo.');
       return;
     }
-    if (confirmado.current === db) return;
 
     let vigente = true;
     setGuardando(true);
@@ -36,7 +63,7 @@ export function usePersistencia(db: DB, inicial?: DB, crearGuardado?: () => Guar
       }
     });
     return () => { vigente = false; };
-  }, [db, guardarRemoto, reintentos]);
+  }, [confirmando, db, guardarRemoto, reintentos]);
 
-  return { guardando, errorGuardado, reintentarGuardado: () => setReintentos((n) => n + 1) };
+  return { confirmar, guardando: guardando || confirmando, errorGuardado, reintentarGuardado: () => setReintentos((n) => n + 1) };
 }

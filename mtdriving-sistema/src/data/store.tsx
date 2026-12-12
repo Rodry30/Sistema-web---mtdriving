@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import type { DB, Usuario } from '../types';
+import type { Clase, DB, Usuario } from '../types';
 import { cargar } from './repositorio';
 import { usePersistencia, type GuardarRemoto } from './usePersistencia';
 
@@ -11,7 +11,8 @@ interface Ctx {
   db: DB;
   /** Aplica un cambio inmutable a la base y lo persiste. */
   update: (fn: (db: DB) => DB) => void;
-  reemplazar: (db: DB) => void;
+  guardarClases: (cambiar: (clases: Clase[]) => Clase[]) => Promise<void>;
+  reemplazar: (db: DB) => Promise<void>;
   usuario: Usuario | null;
   setUsuario: (u: Usuario | null) => void;
   salir?: () => Promise<void>;
@@ -33,10 +34,17 @@ export function StoreProvider({ children, inicial, crearGuardado, sesion }: {
   const [db, setDb] = useState<DB>(() => inicial ?? cargar());
   const [usuarioId, setUsuarioId] = useState(() => sesion ? null : sessionStorage.getItem(SESSION));
   const usuario = sesion?.usuario ?? db.usuarios.find((u) => u.id === usuarioId) ?? null;
-  const { errorGuardado, guardando, reintentarGuardado } = usePersistencia(db, inicial, crearGuardado);
+  const { confirmar, errorGuardado, guardando, reintentarGuardado } = usePersistencia(db, inicial, crearGuardado);
 
   const update = useCallback((fn: (db: DB) => DB) => setDb((prev) => fn(prev)), []);
-  const reemplazar = useCallback((nuevo: DB) => setDb(nuevo), []);
+  const guardarClases = useCallback(async (cambiar: (clases: Clase[]) => Clase[]) => {
+    const siguiente = { ...db, clases: cambiar(db.clases) };
+    await confirmar(db, siguiente, () => {
+      setDb((actual) => actual === db ? siguiente : { ...actual, clases: siguiente.clases });
+    });
+  }, [db, confirmar]);
+  const reemplazar = useCallback((nuevo: DB) =>
+    confirmar(db, nuevo, () => setDb(nuevo), true), [db, confirmar]);
   const setUsuario = useCallback((u: Usuario | null) => {
     if (u) sessionStorage.setItem(SESSION, u.id);
     else sessionStorage.removeItem(SESSION);
@@ -44,8 +52,8 @@ export function StoreProvider({ children, inicial, crearGuardado, sesion }: {
   }, []);
   const puede = useCallback((m: Modulo): Nivel => (usuario ? PERMISOS[usuario.rol][m] : 'ninguno'), [usuario]);
 
-  const value = useMemo(() => ({ db, update, reemplazar, usuario, setUsuario, salir: sesion?.salir, puede, errorGuardado, guardando, reintentarGuardado }),
-    [db, update, reemplazar, usuario, setUsuario, sesion?.salir, puede, errorGuardado, guardando, reintentarGuardado]);
+  const value = useMemo(() => ({ db, update, guardarClases, reemplazar, usuario, setUsuario, salir: sesion?.salir, puede, errorGuardado, guardando, reintentarGuardado }),
+    [db, update, guardarClases, reemplazar, usuario, setUsuario, sesion?.salir, puede, errorGuardado, guardando, reintentarGuardado]);
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
 }
 

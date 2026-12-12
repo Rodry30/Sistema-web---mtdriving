@@ -14,7 +14,7 @@
 - El guardado usa transacciones y control de revisión. Se verificaron el arranque de Docker, la lectura y escritura de la API, el conflicto concurrente, la reversión por clave foránea, la semilla demostrativa, la repetición de la migración y la generación de un respaldo. También compilaron ambos modos y se verificó el alta de un interesado desde un navegador con tamaño móvil y su lectura desde otra sesión.
 - La migración `db/002-cuentas.sql` crea cuentas individuales y sesiones. Docker crea el primer administrador con `ADMIN_INICIAL_*` en `.env`. El módulo Usuarios permite registrar cuentas, asignar los cuatro roles y cambiar el estado de acceso. La API protege escrituras y oculta los datos fuera del rol. El HTML portátil mantiene los perfiles de demostración.
 - Los cambios de rol y las desactivaciones revocan las sesiones existentes. La versión PostgreSQL se verificó con los cuatro roles, pagos consecutivos, préstamos, rechazo de acciones sin permiso y cierre de sesión.
-- Queda pendiente evolucionar a endpoints por operación y ampliar las validaciones de agenda en el servidor.
+- La API valida los turnos de una hora dentro de la transacción, incluidos solapamientos, recursos activos, cupos y horas por inscripción. La interfaz espera la confirmación de PostgreSQL al guardar clases. Queda pendiente evolucionar a endpoints por operación.
 
 ## Estado al 5 de diciembre de 2026
 

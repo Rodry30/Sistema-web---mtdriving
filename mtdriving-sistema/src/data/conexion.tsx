@@ -43,8 +43,8 @@ function ConexionPostgres({ children }: { children: ReactNode }) {
     return (
       <StoreProvider inicial={estado.db} sesion={{ usuario: estado.usuario, salir }} crearGuardado={() => {
         let revision = estado.revision;
-        return async (db) => {
-          const siguiente = await enviar<{ revision: number }>('/api/estado', 'PUT', { revision, db });
+        return async (db, restauracion) => {
+          const siguiente = await enviar<{ revision: number }>('/api/estado', 'PUT', { revision, db, restauracion });
           revision = siguiente.revision;
         };
       }}>

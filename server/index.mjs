@@ -78,9 +78,13 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'PUT' && path === '/api/estado') {
       await autenticar(request);
-      const { revision, db } = (await leerJson(request)) ?? {};
+      const { revision, db, restauracion } = (await leerJson(request)) ?? {};
       const usuario = await autenticar(request);
-      return json(response, 200, await reemplazarEstado(revision, (actual) => aplicarPermisos(actual, db, usuario)));
+      if (restauracion === true && usuario.rol !== 'admin') {
+        throw new ErrorAplicacion(403, 'Solo un administrador puede restaurar un respaldo.');
+      }
+      const resultado = await reemplazarEstado(revision, (actual) => aplicarPermisos(actual, db, usuario), restauracion === true);
+      return json(response, 200, resultado);
     }
     if (path === '/api/usuarios' && request.method === 'GET') {
       return json(response, 200, await listarCuentas(await autenticar(request)));

@@ -67,6 +67,20 @@ La importación reemplaza el estado actual después de la confirmación y queda
 sujeta a las restricciones del esquema. Conserva el respaldo original si
 PostgreSQL rechaza algún registro.
 
+## Reglas de agenda
+
+- Cada clase ocupa una hora y los turnos configurados deben empezar entre
+  las 08:30 y las 16:00 para terminar dentro del horario de atención.
+- Al guardar, la API comprueba dentro de la transacción el cupo simultáneo,
+  los cruces de alumno y moto, la capacidad del instructor, la disponibilidad
+  de los recursos y las horas de la inscripción.
+- Reprogramar guarda el nuevo turno y conserva el anterior en el historial.
+  La interfaz confirma la reserva, reprogramación o asistencia después de
+  recibir respuesta de PostgreSQL.
+- La restauración de un respaldo es una operación explícita de administrador
+  que conserva el historial y aplica las restricciones relacionales.
+- Ejecuta `npm --prefix server test` para comprobar las reglas de agenda.
+
 ## Modelo y alcance
 
 - El esquema relacional `db/001-inicial.sql` separa alumnos, interesados,

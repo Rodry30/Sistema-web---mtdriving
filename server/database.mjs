@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { errorDeAgenda } from './agenda.mjs';
 
 const { Pool } = pg;
 export const pool = new Pool({ connectionTimeoutMillis: 5000 });
@@ -63,7 +64,9 @@ export async function leerEstado() {
 function validarEstado(db) {
   if (db?.version !== 2 || !db.config || !Array.isArray(db.config.horas)
       || !db.config.horas.every((hora) => typeof hora === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(hora))
-      || new Set(db.config.horas).size !== db.config.horas.length
+      || db.config.horas.length === 0 || new Set(db.config.horas).size !== db.config.horas.length
+      || !Number.isInteger(db.config.cupoPorHora) || db.config.cupoPorHora < 1
+      || !Number.isInteger(db.config.alumnosPorInstructor) || db.config.alumnosPorInstructor < 1
       || !tablas.every((tabla) =>
         Array.isArray(db[tabla]) && db[tabla].every((fila) => typeof fila?.id === 'string' && fila.id.length > 0))
       || !db.usuarios.some((usuario) => usuario.rol === 'admin')) {
@@ -102,8 +105,12 @@ async function insertarFilas(client, tabla, datos) {
   );
 }
 
-export async function escribirEstado(client, db) {
+export async function escribirEstado(client, db, anterior) {
   validarEstado(db);
+  if (anterior) {
+    const error = errorDeAgenda(anterior, db);
+    if (error) throw new ErrorAplicacion(422, error);
+  }
   // La interfaz actual transmite una instantánea. El bloqueo de la revisión serializa los escritores.
   // DELETE conserva la visibilidad de las versiones anteriores para los lectores concurrentes.
   for (const tabla of [...tablas].reverse()) await client.query(`DELETE FROM ${tabla}`);
@@ -116,7 +123,7 @@ export async function escribirEstado(client, db) {
   }
 }
 
-export async function reemplazarEstado(revision, transformar) {
+export async function reemplazarEstado(revision, transformar, restauracion = false) {
   if (!Number.isInteger(revision) || revision < 0) {
     throw new ErrorAplicacion(400, 'La revisión de los datos no es válida.');
   }
@@ -126,7 +133,7 @@ export async function reemplazarEstado(revision, transformar) {
       throw new ErrorAplicacion(409, 'Hay cambios de otra sesión. Recarga para ver los datos actuales.');
     }
     const { db } = await leerEstadoDesde(client);
-    await escribirEstado(client, transformar(db));
+    await escribirEstado(client, transformar(db), restauracion ? undefined : db);
     const { rows: [siguiente] } = await client.query(
       'UPDATE estado_aplicacion SET revision = revision + 1 RETURNING revision',
     );

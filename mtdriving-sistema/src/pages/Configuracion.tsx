@@ -3,10 +3,11 @@ import { Download, Upload, RotateCcw, Plus, Save } from 'lucide-react';
 import { useStore } from '../data/store';
 import { exportar, importar, restablecer, nuevoId } from '../data/repositorio';
 import type { Config } from '../types';
+import { horaDeClaseValida } from '../lib/agenda';
 import { Badge, Button, Card, CardHeader, Field, PageHeader, inputCls, useToast } from '../components/ui';
 
 export default function Configuracion() {
-  const { db, update, reemplazar } = useStore();
+  const { db, update, reemplazar, guardando } = useStore();
   const postgres = import.meta.env.VITE_PERSISTENCIA === 'postgres';
   const toast = useToast();
   const file = useRef<HTMLInputElement>(null);
@@ -16,10 +17,10 @@ export default function Configuracion() {
 
   const guardarCfg = () => {
     const horas = horasTxt.split(',').map((h) => h.trim()).filter(Boolean).sort();
-    if (!horas.length || !horas.every((h) => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(h)) || new Set(horas).size !== horas.length) {
-      return toast('Ingrese horas válidas y sin repetir en formato HH:MM.', 'error');
+    if (!horas.length || !horas.every(horaDeClaseValida) || new Set(horas).size !== horas.length) {
+      return toast('Ingrese horas sin repetir entre las 08:30 y las 16:00, en formato HH:MM.', 'error');
     }
-    if (cfg.cupoPorHora < 1 || cfg.alumnosPorInstructor < 1) return toast('Los cupos deben ser mayores que cero.', 'error');
+    if (!Number.isInteger(cfg.cupoPorHora) || cfg.cupoPorHora < 1 || !Number.isInteger(cfg.alumnosPorInstructor) || cfg.alumnosPorInstructor < 1) return toast('Los cupos deben ser números enteros mayores que cero.', 'error');
     update((d) => ({ ...d, config: { ...cfg, horas } }));
     setHorasTxt(horas.join(', '));
     toast('Reglas de operación guardadas.');
@@ -38,7 +39,7 @@ export default function Configuracion() {
             <Field label="Alumnos por instructor a la vez"><input type="number" min={1} className={inputCls} value={cfg.alumnosPorInstructor} onChange={(e) => setCfg({ ...cfg, alumnosPorInstructor: Number(e.target.value) })} /></Field>
             <Field label="Alertar mantenimiento con (días de anticipación)"><input type="number" min={0} className={inputCls} value={cfg.diasAlertaMantenimiento} onChange={(e) => setCfg({ ...cfg, diasAlertaMantenimiento: Number(e.target.value) })} /></Field>
             <Field label="Alertar mantenimiento con (km de anticipación)"><input type="number" min={0} className={inputCls} value={cfg.kmAlertaMantenimiento} onChange={(e) => setCfg({ ...cfg, kmAlertaMantenimiento: Number(e.target.value) })} /></Field>
-            <Field label="Horas de inicio de clase" className="sm:col-span-2" hint="Separadas por comas, formato HH:MM (atención de 8:30 a 17:00)">
+            <Field label="Horas de inicio de clase" className="sm:col-span-2" hint="Separadas por comas. Último inicio a las 16:00 para terminar a las 17:00.">
               <input className={inputCls} value={horasTxt} onChange={(e) => setHorasTxt(e.target.value)} />
             </Field>
             <div className="sm:col-span-2"><Button icon={<Save size={16} />} onClick={guardarCfg}>Guardar reglas</Button></div>
@@ -52,7 +53,7 @@ export default function Configuracion() {
             <p className="text-xs text-slate-500">Tamaño actual de los datos: {tamano.toFixed(0)} KB · {db.alumnos.length} alumnos · {db.pagos.length} pagos · {db.clases.length} clases</p>
             <div className="flex flex-wrap gap-2">
               <Button icon={<Download size={16} />} onClick={() => { exportar(db); toast('Respaldo descargado.'); }}>Exportar respaldo</Button>
-              <Button variant="secondary" icon={<Upload size={16} />} onClick={() => file.current?.click()}>Importar respaldo</Button>
+              <Button variant="secondary" icon={<Upload size={16} />} disabled={guardando} onClick={() => file.current?.click()}>Importar respaldo</Button>
               <input ref={file} type="file" accept="application/json" className="hidden" onChange={async (e) => {
                 const f = e.target.files?.[0];
                 e.target.value = '';
@@ -60,14 +61,21 @@ export default function Configuracion() {
                 try {
                   const nuevo = await importar(f);
                   if (!confirm('Se reemplazarán todos los datos actuales por los del respaldo. ¿Continuar?')) return;
-                  reemplazar(nuevo); setCfg(nuevo.config); setHorasTxt(nuevo.config.horas.join(', '));
-                  toast(postgres ? 'Respaldo enviado para guardar.' : 'Respaldo importado correctamente.');
+                  await reemplazar(nuevo); setCfg(nuevo.config); setHorasTxt(nuevo.config.horas.join(', '));
+                  toast('Respaldo importado correctamente.');
                 } catch (err) { toast((err as Error).message || 'Archivo inválido.', 'error'); }
               }} />
-              {!postgres && <Button variant="ghost" icon={<RotateCcw size={16} />} onClick={() => {
+              {!postgres && <Button variant="ghost" icon={<RotateCcw size={16} />} onClick={async () => {
                 if (!confirm('Se borrarán los datos actuales y se cargarán los datos de demostración. ¿Continuar?')) return;
-                const d = restablecer(); reemplazar(d); setCfg(d.config); setHorasTxt(d.config.horas.join(', '));
-                toast('Datos de demostración restablecidos.');
+                const d = restablecer();
+                try {
+                  await reemplazar(d);
+                  setCfg(d.config);
+                  setHorasTxt(d.config.horas.join(', '));
+                  toast('Datos de demostración restablecidos.');
+                } catch (error) {
+                  toast(error instanceof Error ? error.message : 'No se pudo restablecer la demo.', 'error');
+                }
               }}>Restablecer demo</Button>}
             </div>
           </div>

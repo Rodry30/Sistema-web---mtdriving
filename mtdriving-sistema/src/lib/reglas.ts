@@ -1,6 +1,9 @@
 // Capa de lógica de negocio: reglas puras, sin interfaz ni almacenamiento.
 import type { Alumno, Clase, DB, Inscripcion, Moto, Accesorio, Pago } from '../types';
+import { horasInscripcion } from './agenda';
 import { addDays, diffDias, hoy, inicioSemana, mesDe } from './fechas';
+
+export { horasInscripcion, validarClase, type NuevaClase } from './agenda';
 
 /* ---------------- Alumnos ---------------- */
 export function horasUsadas(db: DB, alumnoId: string): number {
@@ -15,17 +18,6 @@ export function inscripcionesDe(db: DB, alumnoId: string): Inscripcion[] {
   return db.inscripciones.filter((i) => i.alumnoId === alumnoId)
     .sort((a, b) => Number(b.principal) - Number(a.principal)
       || b.fechaInscripcion.localeCompare(a.fechaInscripcion) || b.id.localeCompare(a.id));
-}
-
-export function horasInscripcion(db: DB, i: Inscripcion, excluirId?: string) {
-  let usadas = 0;
-  let programadas = 0;
-  for (const clase of db.clases) {
-    if (clase.inscripcionId !== i.id || clase.id === excluirId) continue;
-    if (clase.estado === 'realizada') usadas++;
-    if (clase.estado === 'programada') programadas++;
-  }
-  return { usadas, programadas, disponibles: Math.max(0, i.horasContratadas - usadas - programadas) };
 }
 
 export function horasRestantes(db: DB, a: Alumno): number {
@@ -54,49 +46,6 @@ export function validarDni(db: DB, dni: string, excluirId?: string): string | nu
   if (!/^\d{8}$/.test(dni)) return 'El DNI debe tener exactamente 8 dígitos.';
   if (db.alumnos.some((a) => a.dni === dni && a.id !== excluirId)) return 'Ya existe un alumno con ese DNI.';
   return null;
-}
-
-/* ---------------- Clases (RF-13, RF-16) ---------------- */
-export interface NuevaClase {
-  fecha: string;
-  hora: string;
-  alumnoId: string;
-  inscripcionId: string;
-  instructorId: string;
-  motoId: string;
-}
-
-/** Devuelve la lista de motivos por los que la clase NO puede programarse (vacía = válida). */
-export function validarClase(db: DB, c: NuevaClase, excluirId?: string): string[] {
-  const errores: string[] = [];
-  const { config } = db;
-  if (!c.alumnoId || !c.inscripcionId || !c.instructorId || !c.motoId || !c.fecha || !c.hora) {
-    errores.push('Complete alumno, inscripción, fecha, hora, instructor y moto.');
-    return errores;
-  }
-  if (!config.horas.includes(c.hora)) errores.push('La hora está fuera del horario de atención.');
-  const mismas = db.clases.filter(
-    (x) => x.id !== excluirId && x.fecha === c.fecha && x.hora === c.hora && x.estado !== 'reprogramada',
-  );
-  if (mismas.length >= config.cupoPorHora)
-    errores.push(`Sobrecupo: ya hay ${mismas.length} alumnos a las ${c.hora} (máximo ${config.cupoPorHora}).`);
-  if (mismas.some((x) => x.motoId === c.motoId)) errores.push('Cruce: esa moto ya está asignada a esa hora.');
-  const delInstructor = mismas.filter((x) => x.instructorId === c.instructorId).length;
-  if (delInstructor >= config.alumnosPorInstructor)
-    errores.push(`Cruce: el instructor ya tiene ${delInstructor} alumno(s) a esa hora (máximo ${config.alumnosPorInstructor}).`);
-  if (mismas.some((x) => x.alumnoId === c.alumnoId)) errores.push('El alumno ya tiene una clase a esa hora.');
-  const moto = db.motos.find((m) => m.id === c.motoId);
-  if (moto?.estado === 'mantenimiento') errores.push('La moto está en mantenimiento y no puede asignarse.');
-  const alumno = db.alumnos.find((a) => a.id === c.alumnoId);
-  if (alumno) {
-    if (!alumno.activo) errores.push('El alumno está desactivado.');
-    const inscripcion = db.inscripciones.find((i) => i.id === c.inscripcionId && i.alumnoId === alumno.id);
-    if (!inscripcion) errores.push('Elija una inscripción de este alumno.');
-    else if (!horasInscripcion(db, inscripcion, excluirId).disponibles) {
-      errores.push('La inscripción seleccionada no tiene horas disponibles.');
-    }
-  }
-  return errores;
 }
 
 export const clasesActivas = (cs: Clase[]) => cs.filter((c) => c.estado !== 'reprogramada');
