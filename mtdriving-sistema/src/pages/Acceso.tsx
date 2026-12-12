@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import MarcoAcceso from '../components/MarcoAcceso';
 import { Button, Field, inputCls } from '../components/ui';
 
 export default function Acceso({ iniciar }: { iniciar: (correo: string, clave: string) => Promise<void> }) {
   const [correo, setCorreo] = useState('');
   const [clave, setClave] = useState('');
+  const [mostrarClave, setMostrarClave] = useState(false);
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
 
@@ -30,10 +31,19 @@ export default function Acceso({ iniciar }: { iniciar: (correo: string, clave: s
           <input className={inputCls} type="email" autoComplete="username" required maxLength={254}
             value={correo} onChange={(e) => setCorreo(e.target.value)} />
         </Field>
-        <Field label="Contraseña">
-          <input className={inputCls} type="password" autoComplete="current-password" required maxLength={128}
-            value={clave} onChange={(e) => setClave(e.target.value)} />
-        </Field>
+        <div className="relative">
+          <Field label="Contraseña">
+            <input className={inputCls + ' pr-12 [&::-ms-reveal]:hidden'} type={mostrarClave ? 'text' : 'password'}
+              autoComplete="current-password" required maxLength={128}
+              value={clave} onChange={(e) => setClave(e.target.value)} />
+          </Field>
+          <Button type="button" variant="ghost"
+            className="absolute right-0 bottom-0 min-h-0 h-10 w-11 rounded-lg px-0 py-0"
+            aria-label={mostrarClave ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+            onClick={() => setMostrarClave((visible) => !visible)}>
+            {mostrarClave ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+          </Button>
+        </div>
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         <Button className="mt-2 w-full justify-center" type="submit" disabled={enviando}>
           {enviando ? 'Ingresando…' : 'Ingresar'}
