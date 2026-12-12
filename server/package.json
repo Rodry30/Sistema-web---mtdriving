@@ -1,0 +1,13 @@
+{
+  "name": "mtdriving-servidor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node index.mjs",
+    "migrate": "node migrate.mjs",
+    "check": "node --check index.mjs && node --check database.mjs && node --check migrate.mjs && node --check cuentas.mjs && node --check permisos.mjs"
+  },
+  "dependencies": {
+    "pg": "8.16.3"
+  }
+}

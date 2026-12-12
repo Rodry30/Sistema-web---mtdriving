@@ -4,7 +4,7 @@ import type { Alumno, Canal, Clase, DB, EstadoInteresado, Interesado, Mantenimie
 import { addDays, hoy, inicioSemana, toISO, fromISO } from '../lib/fechas';
 import { validarClase } from '../lib/reglas';
 
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 function rng(seed: number) {
   let s = seed;
@@ -79,7 +79,7 @@ export function crearSeed(): DB {
       { id: 'u3', nombre: 'Contabilidad', rol: 'contabilidad' },
       { id: 'u4', nombre: 'Mantenimiento de flota', rol: 'mantenimiento' },
     ],
-    interesados: [], paquetes, alumnos: [], instructores, motos: motosLimpias, clases: [], pagos: [],
+    interesados: [], paquetes, alumnos: [], inscripciones: [], instructores, motos: motosLimpias, clases: [], pagos: [],
     mantenimientos, accesorios: [], movimientos: [],
     config: {
       cupoPorHora: 3, alumnosPorInstructor: 2, precioHora: 40,
@@ -101,14 +101,14 @@ export function crearSeed(): DB {
   };
   const pago = (alumnoId: string, monto: number, fecha: string): Pago => {
     const m = medio();
-    return { id: id('pg'), alumnoId, monto, medio: m, operacion: m === 'Efectivo' ? '' : operacion(), fecha,
+    return { id: id('pg'), alumnoId, inscripcionId: alumnoId, monto, medio: m, operacion: m === 'Efectivo' ? '' : operacion(), fecha,
       registradoPor: 'Contabilidad' };
   };
 
   // Programa una clase respetando las reglas; prueba varias horas/motos/instructores.
   const programar = (alumnoId: string, fecha: string, estado: Clase['estado']) => {
     for (let t = 0; t < 25; t++) {
-      const c = { fecha, hora: pick(db.config.horas), alumnoId, instructorId: pick(instructores).id,
+      const c = { fecha, hora: pick(db.config.horas), alumnoId, inscripcionId: alumnoId, instructorId: pick(instructores).id,
         motoId: pick(motosLimpias).id };
       if (validarClase(db, c).length === 0) {
         db.clases.push({ id: id('c'), ...c, estado: 'programada' });
@@ -131,8 +131,10 @@ export function crearSeed(): DB {
       const fecha = toISO(new Date(primerDia.getFullYear(), primerDia.getMonth(), int(1, Math.max(1, maxDia))));
       const p = paquetes[r() < 0.15 ? 0 : r() < 0.45 ? 1 : r() < 0.85 ? 2 : 3];
       const a: Alumno = { id: id('a'), nombres: nombre(), dni: dni(), telefono: telefono(), fechaInscripcion: fecha,
-        paqueteId: p.id, horasContratadas: p.horas, precioTotal: p.precio, activo: true, notas: '' };
+        activo: true, notas: '' };
       db.alumnos.push(a);
+      db.inscripciones.push({ id: a.id, alumnoId: a.id, paqueteId: p.id, nombrePaquete: p.nombre,
+        fechaInscripcion: fecha, horasContratadas: p.horas, precioTotal: p.precio, principal: true });
       // pagos: mayoría completo, algunos con saldo pendiente (sobre todo recientes)
       const parcial = offset <= 1 ? r() < 0.4 : r() < 0.08;
       if (parcial && p.precio > 40) {
@@ -160,7 +162,7 @@ export function crearSeed(): DB {
   const lunes = inicioSemana(today);
   for (const a of pendientes) {
     const usadas = db.clases.filter((c) => c.alumnoId === a.id && c.estado === 'realizada').length;
-    const quedan = Math.min(3, a.horasContratadas - usadas);
+    const quedan = Math.min(3, db.inscripciones.find((i) => i.alumnoId === a.id)!.horasContratadas - usadas);
     for (let k = 0; k < quedan; k++) {
       const f = addDays(today, int(0, 10));
       if (f >= lunes) programar(a.id, f, 'programada');
@@ -176,7 +178,7 @@ export function crearSeed(): DB {
   for (const a of recientes) {
     const canal: Canal = r() < 0.7 ? 'TikTok' : r() < 0.85 ? 'WhatsApp' : 'Referido';
     const it: Interesado = { id: id('l'), nombre: a.nombres, telefono: a.telefono, canal,
-      servicio: a.paqueteId === 'p4' ? 'Preparación para examen' : 'Clases desde cero', estado: 'inscrito',
+      servicio: db.inscripciones.find((i) => i.alumnoId === a.id)?.paqueteId === 'p4' ? 'Preparación para examen' : 'Clases desde cero', estado: 'inscrito',
       fecha: addDays(a.fechaInscripcion, -int(0, 4)), notas: 'Se inscribió tras consultar precios.', alumnoId: a.id };
     a.interesadoId = it.id;
     db.interesados.push(it);

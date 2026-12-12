@@ -1,5 +1,5 @@
 // Capa de lógica de negocio: reglas puras, sin interfaz ni almacenamiento.
-import type { Alumno, Clase, DB, Moto, Accesorio, Pago } from '../types';
+import type { Alumno, Clase, DB, Inscripcion, Moto, Accesorio, Pago } from '../types';
 import { addDays, diffDias, hoy, inicioSemana, mesDe } from './fechas';
 
 /* ---------------- Alumnos ---------------- */
@@ -11,16 +11,43 @@ export function horasProgramadas(db: DB, alumnoId: string): number {
   return db.clases.filter((c) => c.alumnoId === alumnoId && c.estado === 'programada').length;
 }
 
+export function inscripcionesDe(db: DB, alumnoId: string): Inscripcion[] {
+  return db.inscripciones.filter((i) => i.alumnoId === alumnoId)
+    .sort((a, b) => Number(b.principal) - Number(a.principal)
+      || b.fechaInscripcion.localeCompare(a.fechaInscripcion) || b.id.localeCompare(a.id));
+}
+
+export function horasInscripcion(db: DB, i: Inscripcion, excluirId?: string) {
+  let usadas = 0;
+  let programadas = 0;
+  for (const clase of db.clases) {
+    if (clase.inscripcionId !== i.id || clase.id === excluirId) continue;
+    if (clase.estado === 'realizada') usadas++;
+    if (clase.estado === 'programada') programadas++;
+  }
+  return { usadas, programadas, disponibles: Math.max(0, i.horasContratadas - usadas - programadas) };
+}
+
 export function horasRestantes(db: DB, a: Alumno): number {
-  return a.horasContratadas - horasUsadas(db, a.id);
+  return inscripcionesDe(db, a.id).reduce((sum, i) => sum + Math.max(0, i.horasContratadas - horasInscripcion(db, i).usadas), 0);
+}
+
+export function precioContratado(db: DB, alumnoId: string): number {
+  return inscripcionesDe(db, alumnoId).reduce((sum, i) => sum + i.precioTotal, 0);
 }
 
 export function totalPagado(db: DB, alumnoId: string): number {
   return db.pagos.filter((p) => p.alumnoId === alumnoId).reduce((s, p) => s + p.monto, 0);
 }
 
+export function saldoInscripcion(db: DB, i: Inscripcion): number {
+  const pagado = db.pagos.filter((p) => p.inscripcionId === i.id)
+    .reduce((sum, p) => sum + Math.round(p.monto * 100), 0);
+  return Math.max(0, Math.round(i.precioTotal * 100) - pagado) / 100;
+}
+
 export function saldo(db: DB, a: Alumno): number {
-  return Math.max(0, a.precioTotal - totalPagado(db, a.id));
+  return inscripcionesDe(db, a.id).reduce((sum, i) => sum + saldoInscripcion(db, i), 0);
 }
 
 export function validarDni(db: DB, dni: string, excluirId?: string): string | null {
@@ -34,6 +61,7 @@ export interface NuevaClase {
   fecha: string;
   hora: string;
   alumnoId: string;
+  inscripcionId: string;
   instructorId: string;
   motoId: string;
 }
@@ -42,8 +70,8 @@ export interface NuevaClase {
 export function validarClase(db: DB, c: NuevaClase, excluirId?: string): string[] {
   const errores: string[] = [];
   const { config } = db;
-  if (!c.alumnoId || !c.instructorId || !c.motoId || !c.fecha || !c.hora) {
-    errores.push('Complete alumno, fecha, hora, instructor y moto.');
+  if (!c.alumnoId || !c.inscripcionId || !c.instructorId || !c.motoId || !c.fecha || !c.hora) {
+    errores.push('Complete alumno, inscripción, fecha, hora, instructor y moto.');
     return errores;
   }
   if (!config.horas.includes(c.hora)) errores.push('La hora está fuera del horario de atención.');
@@ -62,9 +90,11 @@ export function validarClase(db: DB, c: NuevaClase, excluirId?: string): string[
   const alumno = db.alumnos.find((a) => a.id === c.alumnoId);
   if (alumno) {
     if (!alumno.activo) errores.push('El alumno está desactivado.');
-    const programadas = db.clases.filter((x) => x.alumnoId === alumno.id && x.estado === 'programada' && x.id !== excluirId).length;
-    const disponibles = horasRestantes(db, alumno) - programadas;
-    if (disponibles <= 0) errores.push('El alumno no tiene horas disponibles en su paquete.');
+    const inscripcion = db.inscripciones.find((i) => i.id === c.inscripcionId && i.alumnoId === alumno.id);
+    if (!inscripcion) errores.push('Elija una inscripción de este alumno.');
+    else if (!horasInscripcion(db, inscripcion, excluirId).disponibles) {
+      errores.push('La inscripción seleccionada no tiene horas disponibles.');
+    }
   }
   return errores;
 }

@@ -1,25 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { DB, Rol, Usuario } from '../types';
-import { cargar, guardar } from './repositorio';
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import type { DB, Usuario } from '../types';
+import { cargar } from './repositorio';
+import { usePersistencia, type GuardarRemoto } from './usePersistencia';
 
-/* ---------------- Permisos por rol (Tabla 24 del informe) ---------------- */
-export type Modulo = 'panel' | 'interesados' | 'alumnos' | 'clases' | 'pagos' | 'flota' | 'inventario' | 'config';
-export type Nivel = 'completo' | 'lectura' | 'parcial' | 'ninguno';
-
-export const PERMISOS: Record<Rol, Record<Modulo, Nivel>> = {
-  admin: { panel: 'completo', interesados: 'completo', alumnos: 'completo', clases: 'completo', pagos: 'completo',
-    flota: 'completo', inventario: 'completo', config: 'completo' },
-  coordinador: { panel: 'lectura', interesados: 'completo', alumnos: 'completo', clases: 'completo', pagos: 'parcial',
-    flota: 'lectura', inventario: 'parcial', config: 'ninguno' },
-  contabilidad: { panel: 'lectura', interesados: 'ninguno', alumnos: 'lectura', clases: 'lectura', pagos: 'completo',
-    flota: 'ninguno', inventario: 'ninguno', config: 'ninguno' },
-  mantenimiento: { panel: 'parcial', interesados: 'ninguno', alumnos: 'ninguno', clases: 'ninguno', pagos: 'ninguno',
-    flota: 'completo', inventario: 'completo', config: 'ninguno' },
-};
-
-export const ROL_NOMBRE: Record<Rol, string> = {
-  admin: 'Administrador', coordinador: 'Coordinador', contabilidad: 'Contabilidad', mantenimiento: 'Mantenimiento',
-};
+import { PERMISOS, type Modulo, type Nivel } from './permisos';
+export { ROL_NOMBRE } from './permisos';
+export type { Modulo } from './permisos';
 
 interface Ctx {
   db: DB;
@@ -28,36 +14,38 @@ interface Ctx {
   reemplazar: (db: DB) => void;
   usuario: Usuario | null;
   setUsuario: (u: Usuario | null) => void;
+  salir?: () => Promise<void>;
   puede: (m: Modulo) => Nivel;
-  errorGuardado: boolean;
+  errorGuardado: string;
+  guardando: boolean;
+  reintentarGuardado: () => void;
 }
 
 const StoreCtx = createContext<Ctx | null>(null);
 const SESSION = 'mtdriving-usuario';
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [db, setDb] = useState<DB>(() => cargar());
-  const [errorGuardado, setErrorGuardado] = useState(false);
-  const [usuario, setUsuarioState] = useState<Usuario | null>(() => {
-    const id = sessionStorage.getItem(SESSION);
-    return id ? cargar().usuarios.find((u) => u.id === id) ?? null : null;
-  });
-
-  useEffect(() => {
-    setErrorGuardado(!guardar(db));
-  }, [db]);
+export function StoreProvider({ children, inicial, crearGuardado, sesion }: {
+  children: ReactNode;
+  inicial?: DB;
+  crearGuardado?: () => GuardarRemoto;
+  sesion?: { usuario: Usuario; salir: () => Promise<void> };
+}) {
+  const [db, setDb] = useState<DB>(() => inicial ?? cargar());
+  const [usuarioId, setUsuarioId] = useState(() => sesion ? null : sessionStorage.getItem(SESSION));
+  const usuario = sesion?.usuario ?? db.usuarios.find((u) => u.id === usuarioId) ?? null;
+  const { errorGuardado, guardando, reintentarGuardado } = usePersistencia(db, inicial, crearGuardado);
 
   const update = useCallback((fn: (db: DB) => DB) => setDb((prev) => fn(prev)), []);
   const reemplazar = useCallback((nuevo: DB) => setDb(nuevo), []);
   const setUsuario = useCallback((u: Usuario | null) => {
     if (u) sessionStorage.setItem(SESSION, u.id);
     else sessionStorage.removeItem(SESSION);
-    setUsuarioState(u);
+    setUsuarioId(u?.id ?? null);
   }, []);
   const puede = useCallback((m: Modulo): Nivel => (usuario ? PERMISOS[usuario.rol][m] : 'ninguno'), [usuario]);
 
-  const value = useMemo(() => ({ db, update, reemplazar, usuario, setUsuario, puede, errorGuardado }),
-    [db, update, reemplazar, usuario, setUsuario, puede, errorGuardado]);
+  const value = useMemo(() => ({ db, update, reemplazar, usuario, setUsuario, salir: sesion?.salir, puede, errorGuardado, guardando, reintentarGuardado }),
+    [db, update, reemplazar, usuario, setUsuario, sesion?.salir, puede, errorGuardado, guardando, reintentarGuardado]);
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
 }
 

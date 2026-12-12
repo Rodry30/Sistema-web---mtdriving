@@ -7,6 +7,7 @@ import { Badge, Button, Card, CardHeader, Field, PageHeader, inputCls, useToast 
 
 export default function Configuracion() {
   const { db, update, reemplazar } = useStore();
+  const postgres = import.meta.env.VITE_PERSISTENCIA === 'postgres';
   const toast = useToast();
   const file = useRef<HTMLInputElement>(null);
   const [cfg, setCfg] = useState<Config>(db.config);
@@ -14,8 +15,10 @@ export default function Configuracion() {
   const [nuevoInst, setNuevoInst] = useState('');
 
   const guardarCfg = () => {
-    const horas = horasTxt.split(',').map((h) => h.trim()).filter((h) => /^\d{2}:\d{2}$/.test(h)).sort();
-    if (!horas.length) return toast('Ingrese al menos una hora con formato HH:MM.', 'error');
+    const horas = horasTxt.split(',').map((h) => h.trim()).filter(Boolean).sort();
+    if (!horas.length || !horas.every((h) => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(h)) || new Set(horas).size !== horas.length) {
+      return toast('Ingrese horas válidas y sin repetir en formato HH:MM.', 'error');
+    }
     if (cfg.cupoPorHora < 1 || cfg.alumnosPorInstructor < 1) return toast('Los cupos deben ser mayores que cero.', 'error');
     update((d) => ({ ...d, config: { ...cfg, horas } }));
     setHorasTxt(horas.join(', '));
@@ -43,7 +46,7 @@ export default function Configuracion() {
         </Card>
 
         <Card>
-          <CardHeader title="Respaldo de datos" subtitle="La información se guarda en este navegador" />
+          <CardHeader title="Respaldo de datos" subtitle={postgres ? "La información se guarda en PostgreSQL" : "La información se guarda en este navegador"} />
           <div className="space-y-4 p-5 text-sm text-slate-600">
             <p>Exporte un respaldo cada semana. Si se borra el historial del navegador o se cambia de equipo, puede recuperar todo importando el archivo.</p>
             <p className="text-xs text-slate-500">Tamaño actual de los datos: {tamano.toFixed(0)} KB · {db.alumnos.length} alumnos · {db.pagos.length} pagos · {db.clases.length} clases</p>
@@ -58,14 +61,14 @@ export default function Configuracion() {
                   const nuevo = await importar(f);
                   if (!confirm('Se reemplazarán todos los datos actuales por los del respaldo. ¿Continuar?')) return;
                   reemplazar(nuevo); setCfg(nuevo.config); setHorasTxt(nuevo.config.horas.join(', '));
-                  toast('Respaldo importado correctamente.');
+                  toast(postgres ? 'Respaldo enviado para guardar.' : 'Respaldo importado correctamente.');
                 } catch (err) { toast((err as Error).message || 'Archivo inválido.', 'error'); }
               }} />
-              <Button variant="ghost" icon={<RotateCcw size={16} />} onClick={() => {
+              {!postgres && <Button variant="ghost" icon={<RotateCcw size={16} />} onClick={() => {
                 if (!confirm('Se borrarán los datos actuales y se cargarán los datos de demostración. ¿Continuar?')) return;
                 const d = restablecer(); reemplazar(d); setCfg(d.config); setHorasTxt(d.config.horas.join(', '));
                 toast('Datos de demostración restablecidos.');
-              }}>Restablecer demo</Button>
+              }}>Restablecer demo</Button>}
             </div>
           </div>
         </Card>

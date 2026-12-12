@@ -34,12 +34,20 @@ export interface Alumno {
   dni: string;
   telefono: string;
   fechaInscripcion: string;
-  paqueteId: string;
-  horasContratadas: number;
-  precioTotal: number;
   activo: boolean;
   interesadoId?: string;
   notas: string;
+}
+
+export interface Inscripcion {
+  id: string;
+  alumnoId: string;
+  paqueteId: string;
+  nombrePaquete: string;
+  fechaInscripcion: string;
+  horasContratadas: number;
+  precioTotal: number;
+  principal: boolean;
 }
 
 export interface Instructor {
@@ -71,6 +79,7 @@ export interface Clase {
   fecha: string;
   hora: string; // HH:MM
   alumnoId: string;
+  inscripcionId: string;
   instructorId: string;
   motoId: string;
   estado: EstadoClase;
@@ -81,6 +90,7 @@ export type MedioPago = 'Yape' | 'Plin' | 'Efectivo' | 'Transferencia';
 export interface Pago {
   id: string;
   alumnoId: string;
+  inscripcionId: string;
   monto: number;
   medio: MedioPago;
   operacion: string;
@@ -134,6 +144,7 @@ export interface DB {
   interesados: Interesado[];
   paquetes: Paquete[];
   alumnos: Alumno[];
+  inscripciones: Inscripcion[];
   instructores: Instructor[];
   motos: Moto[];
   clases: Clase[];

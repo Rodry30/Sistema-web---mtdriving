@@ -5,7 +5,7 @@ import { useStore } from '../data/store';
 import { comprimirImagen, nuevoId } from '../data/repositorio';
 import type { MedioPago, Pago } from '../types';
 import { hoy, fmtFecha, soles, mesDe, nombreMes, ultimosMeses, fmtDiaLargo } from '../lib/fechas';
-import { cajaPorMedio, operacionDuplicada, saldo } from '../lib/reglas';
+import { cajaPorMedio, inscripcionesDe, operacionDuplicada, precioContratado, saldo, saldoInscripcion, totalPagado } from '../lib/reglas';
 import { Badge, Button, Card, CardHeader, Empty, Field, Modal, PageHeader, SearchBox, Table, Tabs, inputCls, tdCls, thCls, useToast, SoloLectura, type Tone } from '../components/ui';
 
 const MEDIOS: MedioPago[] = ['Yape', 'Plin', 'Efectivo', 'Transferencia'];
@@ -69,7 +69,7 @@ export default function Pagos() {
             {lista.map((p) => (
               <tr key={p.id} className="hover:bg-slate-50/60">
                 <td className={tdCls + ' whitespace-nowrap text-xs'}>{fmtFecha(p.fecha)}</td>
-                <td className={tdCls}><button className="font-medium text-slate-900 hover:text-blue-700" onClick={() => navigate(`/alumnos/${p.alumnoId}`)}>{nombre(p.alumnoId)}</button></td>
+                <td className={tdCls}><button className="font-medium text-slate-900 hover:text-blue-700" onClick={() => navigate(`/alumnos/${p.alumnoId}`)}>{nombre(p.alumnoId)}</button><p className="text-xs text-muted">{db.inscripciones.find((i) => i.id === p.inscripcionId)?.nombrePaquete}</p></td>
                 <td className={tdCls}><Badge tone={medioTone[p.medio]}>{p.medio}</Badge></td>
                 <td className={tdCls + ' font-mono text-xs'}>{p.operacion || '—'}</td>
                 <td className={tdCls + ' text-right font-semibold text-slate-900'}>{soles(p.monto)}</td>
@@ -109,8 +109,8 @@ export default function Pagos() {
               <tr key={a.id}>
                 <td className={tdCls}><button className="font-medium text-slate-900 hover:text-blue-700" onClick={() => navigate(`/alumnos/${a.id}`)}>{a.nombres}</button></td>
                 <td className={tdCls + ' text-xs'}>{a.telefono}</td>
-                <td className={tdCls + ' text-right'}>{soles(a.precioTotal)}</td>
-                <td className={tdCls + ' text-right'}>{soles(a.precioTotal - saldo(db, a))}</td>
+                <td className={tdCls + ' text-right'}>{soles(precioContratado(db, a.id))}</td>
+                <td className={tdCls + ' text-right'}>{soles(totalPagado(db, a.id))}</td>
                 <td className={tdCls + ' text-right font-semibold text-amber-700'}>{soles(saldo(db, a))}</td>
                 <td className={tdCls + ' text-right'}>{puedeRegistrar && <Button size="sm" variant="secondary" onClick={() => setNuevo(a.id)}>Registrar pago</Button>}</td>
               </tr>
@@ -123,7 +123,7 @@ export default function Pagos() {
         </Card>
       )}
 
-      {nuevo !== null && <PagoModal alumnoInicial={nuevo} registradoPor={usuario?.nombre ?? ''}
+      {nuevo !== null && <PagoModal alumnoInicial={nuevo} inscripcionInicial={params.get('inscripcion') ?? ''} registradoPor={usuario?.nombre ?? ''}
         onClose={() => { setNuevo(null); if (params.get('alumno')) setParams({}); }} />}
       <Modal open={!!img} onClose={() => setImg(null)} title="Comprobante de pago">{img && <img src={img} alt="Comprobante" className="mx-auto max-h-[70vh] rounded-lg" />}</Modal>
     </>
@@ -148,20 +148,33 @@ function CajaTabla({ caja, n }: { caja: Record<string, number>; n: number }) {
   );
 }
 
-function PagoModal({ alumnoInicial, registradoPor, onClose }: { alumnoInicial: string; registradoPor: string; onClose: () => void }) {
+function PagoModal({ alumnoInicial, inscripcionInicial, registradoPor, onClose }: { alumnoInicial: string; inscripcionInicial: string; registradoPor: string; onClose: () => void }) {
   const { db, update } = useStore();
   const toast = useToast();
-  const alumnos = [...db.alumnos].filter((a) => a.activo).sort((a, b) => saldo(db, b) - saldo(db, a) || a.nombres.localeCompare(b.nombres));
-  const inicial = db.alumnos.find((a) => a.id === alumnoInicial);
-  const [p, setP] = useState<Omit<Pago, 'id'>>({ alumnoId: alumnoInicial, monto: inicial ? saldo(db, inicial) : 0, medio: 'Yape',
-    operacion: '', fecha: hoy(), registradoPor });
+  const alumnos = db.alumnos.filter((a) => a.activo || a.id === alumnoInicial)
+    .sort((a, b) => saldo(db, b) - saldo(db, a) || a.nombres.localeCompare(b.nombres));
+
+  function elegirInscripcion(alumnoId: string, sugerida = '') {
+    const todas = inscripcionesDe(db, alumnoId);
+    const conSaldo = todas.filter((i) => saldoInscripcion(db, i) > 0);
+    return todas.find((i) => i.id === sugerida)
+      ?? (conSaldo.length === 1 ? conSaldo[0] : todas.length === 1 ? todas[0] : undefined);
+  }
+
+  const [p, setP] = useState<Omit<Pago, 'id'>>(() => {
+    const inicial = elegirInscripcion(alumnoInicial, inscripcionInicial);
+    return { alumnoId: alumnoInicial, inscripcionId: inicial?.id ?? '', monto: inicial ? saldoInscripcion(db, inicial) : 0,
+      medio: 'Yape', operacion: '', fecha: hoy(), registradoPor };
+  });
   const [err, setErr] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
-  const alumno = db.alumnos.find((a) => a.id === p.alumnoId);
+  const inscripciones = inscripcionesDe(db, p.alumnoId);
+  const inscripcion = inscripciones.find((i) => i.id === p.inscripcionId);
   const dup = operacionDuplicada(db, p.operacion);
 
   const guardar = () => {
     if (!p.alumnoId) return setErr('Seleccione el alumno.');
+    if (!inscripcion) return setErr('Seleccione la inscripción para este pago.');
     if (!(p.monto > 0)) return setErr('El monto debe ser mayor que cero.');
     if (p.medio !== 'Efectivo' && !p.operacion.trim()) return setErr('Ingrese el número de operación del comprobante.');
     if (dup) return setErr('Ese número de operación ya fue registrado. Posible pago duplicado.');
@@ -181,13 +194,26 @@ function PagoModal({ alumnoInicial, registradoPor, onClose }: { alumnoInicial: s
     <Modal open onClose={onClose} title="Registrar pago"
       footer={<><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button onClick={guardar} disabled={cargando} icon={<Wallet size={16} />}>Guardar pago</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Alumno" className="sm:col-span-2" hint={alumno ? `Precio ${soles(alumno.precioTotal)} · saldo pendiente ${soles(saldo(db, alumno))}` : undefined}>
+        <Field label="Alumno" className="sm:col-span-2">
           <select className={inputCls} value={p.alumnoId} onChange={(e) => {
-            const a = db.alumnos.find((x) => x.id === e.target.value);
-            setErr(null); setP({ ...p, alumnoId: e.target.value, monto: a ? saldo(db, a) : 0 });
+            const alumnoId = e.target.value;
+            const i = elegirInscripcion(alumnoId);
+            setErr(null);
+            setP({ ...p, alumnoId, inscripcionId: i?.id ?? '', monto: i ? saldoInscripcion(db, i) : 0 });
           }}>
             <option value="">Seleccione…</option>
             {alumnos.map((a) => <option key={a.id} value={a.id}>{a.nombres} · DNI {a.dni}{saldo(db, a) > 0 ? ` · debe ${soles(saldo(db, a))}` : ''}</option>)}
+          </select>
+        </Field>
+        <Field label="Inscripción" className="sm:col-span-2"
+          hint={inscripcion ? `Precio ${soles(inscripcion.precioTotal)} · saldo pendiente ${soles(saldoInscripcion(db, inscripcion))}` : undefined}>
+          <select className={inputCls} value={p.inscripcionId} disabled={!p.alumnoId} onChange={(e) => {
+            const i = inscripciones.find((x) => x.id === e.target.value);
+            setErr(null);
+            setP({ ...p, inscripcionId: i?.id ?? '', monto: i ? saldoInscripcion(db, i) : 0 });
+          }}>
+            <option value="">Seleccione…</option>
+            {inscripciones.map((i) => <option key={i.id} value={i.id}>{i.nombrePaquete} · {fmtFecha(i.fechaInscripcion)} · saldo {soles(saldoInscripcion(db, i))}</option>)}
           </select>
         </Field>
         <Field label="Monto (S/)"><input type="number" min={0} step="0.10" className={inputCls} value={p.monto || ''} onChange={(e) => setP({ ...p, monto: Number(e.target.value) })} /></Field>

@@ -167,11 +167,14 @@ function ConvertirModal({ interesado, onClose }: { interesado: Interesado; onClo
     const e = validarDni(db, dni);
     if (e) return setErr(e);
     const alumnoId = nuevoId('a');
+    const fechaInscripcion = hoy();
     update((d) => ({
       ...d,
-      alumnos: [{ id: alumnoId, nombres: interesado.nombre, dni, telefono: interesado.telefono, fechaInscripcion: hoy(),
-        paqueteId, horasContratadas: paquete.horas, precioTotal: paquete.precio, activo: true, interesadoId: interesado.id,
+      alumnos: [{ id: alumnoId, nombres: interesado.nombre, dni, telefono: interesado.telefono, fechaInscripcion,
+        activo: true, interesadoId: interesado.id,
         notas: interesado.notas }, ...d.alumnos],
+      inscripciones: [{ id: nuevoId('ins'), alumnoId, paqueteId, nombrePaquete: paquete.nombre.trim() || `Paquete ${paquete.id}`,
+        fechaInscripcion, horasContratadas: paquete.horas, precioTotal: paquete.precio, principal: true }, ...d.inscripciones],
       interesados: d.interesados.map((i) => (i.id === interesado.id ? { ...i, estado: 'inscrito', alumnoId } : i)),
     }));
     toast(`${interesado.nombre} ahora es alumno.`);

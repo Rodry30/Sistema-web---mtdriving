@@ -4,8 +4,8 @@ import { ChevronLeft, ChevronRight, Plus, Check, X, RotateCcw, AlertTriangle, Ch
 import { useStore } from '../data/store';
 import { nuevoId } from '../data/repositorio';
 import type { Clase } from '../types';
-import { addDays, hoy, inicioSemana, fmtDiaCorto, fmtDiaLargo } from '../lib/fechas';
-import { validarClase, horasRestantes, horasProgramadas, type NuevaClase } from '../lib/reglas';
+import { addDays, hoy, inicioSemana, fmtFecha, fmtDiaCorto, fmtDiaLargo } from '../lib/fechas';
+import { validarClase, horasInscripcion, inscripcionesDe, type NuevaClase } from '../lib/reglas';
 import { Badge, Button, Card, Field, Modal, PageHeader, Tabs, inputCls, useToast, SoloLectura, cx } from '../components/ui';
 
 const TONO = { programada: 'blue', realizada: 'green', falta: 'red', reprogramada: 'slate' } as const;
@@ -20,7 +20,8 @@ export default function Clases() {
   const [fecha, setFecha] = useState(hoy());
   const [nueva, setNueva] = useState<NuevaClase | null>(() => {
     const al = params.get('alumno');
-    return al ? { fecha: hoy(), hora: db.config.horas[0], alumnoId: al, instructorId: db.instructores[0]?.id ?? '', motoId: '' } : null;
+    const inscripcion = opcionesDeClase(db, al ?? '').find((i) => i.id === params.get('inscripcion'));
+    return al ? { inscripcionId: inscripcion?.id ?? opcionesDeClase(db, al)[0]?.id ?? '', fecha: hoy(), hora: db.config.horas[0], alumnoId: al, instructorId: db.instructores[0]?.id ?? '', motoId: '' } : null;
   });
   const [reprog, setReprog] = useState<Clase | null>(null);
 
@@ -29,7 +30,7 @@ export default function Clases() {
   const inst = (id: string) => db.instructores.find((a) => a.id === id)?.nombre ?? '—';
   const moto = (id: string) => db.motos.find((a) => a.id === id);
 
-  const abrir = (h?: string, f = fecha) => setNueva({ fecha: f, hora: h ?? db.config.horas[0], alumnoId: '', instructorId: db.instructores[0]?.id ?? '', motoId: '' });
+  const abrir = (h?: string, f = fecha) => setNueva({ fecha: f, hora: h ?? db.config.horas[0], alumnoId: '', inscripcionId: '', instructorId: db.instructores[0]?.id ?? '', motoId: '' });
   const cerrar = () => { setNueva(null); setReprog(null); if (params.get('alumno')) setParams({}); };
 
   const marcar = (c: Clase, estado: Clase['estado']) => {
@@ -80,6 +81,7 @@ export default function Clases() {
                 <div className="flex flex-1 flex-wrap items-center gap-2 p-3">
                   {cs.map((c) => {
                     const a = alumno(c.alumnoId);
+                    const i = db.inscripciones.find((x) => x.id === c.inscripcionId);
                     return (
                       <div key={c.id} className="min-w-56 flex-1 rounded-lg border border-slate-200 bg-slate-50/50 p-3 sm:max-w-xs">
                         <div className="flex items-start justify-between gap-2">
@@ -88,12 +90,12 @@ export default function Clases() {
                         </div>
                         <p className="mt-1 text-xs text-slate-500">{inst(c.instructorId)}</p>
                         <p className="text-xs text-slate-500">{moto(c.motoId)?.modelo} · {moto(c.motoId)?.placa}</p>
-                        {a && <p className="text-xs text-slate-500">Le quedan {horasRestantes(db, a)} h del paquete</p>}
+                        {i && <p className="text-xs text-slate-500">{i.nombrePaquete} · {horasInscripcion(db, i).disponibles} h libres</p>}
                         {editable && c.estado === 'programada' && (
                           <div className="mt-2 flex flex-wrap gap-1">
                             <Button size="sm" variant="success" icon={<Check size={13} />} onClick={() => marcar(c, 'realizada')}>Realizada</Button>
                             <Button size="sm" variant="secondary" icon={<X size={13} />} onClick={() => marcar(c, 'falta')}>Falta</Button>
-                            <Button size="sm" variant="secondary" icon={<RotateCcw size={13} />} onClick={() => { setReprog(c); setNueva({ fecha: addDays(c.fecha, 1), hora: c.hora, alumnoId: c.alumnoId, instructorId: c.instructorId, motoId: c.motoId }); }}>Reprogramar</Button>
+                            <Button size="sm" variant="secondary" icon={<RotateCcw size={13} />} onClick={() => { setReprog(c); setNueva({ fecha: addDays(c.fecha, 1), hora: c.hora, alumnoId: c.alumnoId, inscripcionId: c.inscripcionId, instructorId: c.instructorId, motoId: c.motoId }); }}>Reprogramar</Button>
                             <button title="Eliminar" onClick={() => eliminar(c)} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 size={14} /></button>
                           </div>
                         )}
@@ -165,13 +167,19 @@ export default function Clases() {
   );
 }
 
+function opcionesDeClase(db: Parameters<typeof inscripcionesDe>[0], alumnoId: string, reprogramando?: Clase | null) {
+  return inscripcionesDe(db, alumnoId).filter((i) =>
+    reprogramando ? i.id === reprogramando.inscripcionId : horasInscripcion(db, i).disponibles > 0);
+}
+
 function ProgramarModal({ inicial, reprogramando, onClose, onSaved }:
   { inicial: NuevaClase; reprogramando: Clase | null; onClose: () => void; onSaved: (fecha: string) => void }) {
   const { db, update } = useStore();
   const toast = useToast();
   const [c, setC] = useState<NuevaClase>(inicial);
   const errores = useMemo(() => validarClase(db, c, reprogramando?.id), [db, c, reprogramando]);
-  const alumnos = db.alumnos.filter((a) => a.activo && (horasRestantes(db, a) - horasProgramadas(db, a.id) > 0 || a.id === c.alumnoId))
+  const opciones = opcionesDeClase(db, c.alumnoId, reprogramando);
+  const alumnos = db.alumnos.filter((a) => a.id === c.alumnoId || (a.activo && opcionesDeClase(db, a.id).length > 0))
     .sort((a, b) => a.nombres.localeCompare(b.nombres));
   const ocupadas = db.clases.filter((x) => x.fecha === c.fecha && x.hora === c.hora && x.estado !== 'reprogramada' && x.id !== reprogramando?.id);
 
@@ -192,9 +200,21 @@ function ProgramarModal({ inicial, reprogramando, onClose, onSaved }:
       footer={<><Button variant="secondary" onClick={onClose}>Cancelar</Button><Button onClick={guardar} disabled={errores.length > 0}>Guardar clase</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Alumno" className="sm:col-span-2" hint="Solo se listan alumnos activos con horas disponibles">
-          <select className={inputCls} value={c.alumnoId} onChange={(e) => setC({ ...c, alumnoId: e.target.value })} disabled={!!reprogramando}>
+          <select className={inputCls} value={c.alumnoId} onChange={(e) => {
+            const alumnoId = e.target.value;
+            setC({ ...c, alumnoId, inscripcionId: opcionesDeClase(db, alumnoId)[0]?.id ?? '' });
+          }} disabled={!!reprogramando}>
             <option value="">Seleccione…</option>
-            {alumnos.map((a) => <option key={a.id} value={a.id}>{a.nombres} — {horasRestantes(db, a) - horasProgramadas(db, a.id)} h por programar</option>)}
+            {alumnos.map((a) => <option key={a.id} value={a.id}>{a.nombres}</option>)}
+          </select>
+        </Field>
+        <Field label="Inscripción" className="sm:col-span-2">
+          <select className={inputCls} value={c.inscripcionId} disabled={!!reprogramando || !c.alumnoId}
+            onChange={(e) => setC({ ...c, inscripcionId: e.target.value })}>
+            <option value="">Seleccione…</option>
+            {opciones.map((i) => <option key={i.id} value={i.id}>
+              {i.nombrePaquete} · {fmtFecha(i.fechaInscripcion)} · {horasInscripcion(db, i, reprogramando?.id).disponibles} h libres
+            </option>)}
           </select>
         </Field>
         <Field label="Fecha"><input type="date" className={inputCls} value={c.fecha} onChange={(e) => setC({ ...c, fecha: e.target.value })} /></Field>
