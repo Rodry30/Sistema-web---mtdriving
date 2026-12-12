@@ -277,7 +277,8 @@ export function FichaAlumno() {
               {pagos.map((p) => (
                 <li key={p.id} className="flex items-center gap-3 px-5 py-2.5 text-sm">
                   <div className="flex-1">
-                    <p className="font-medium text-slate-800">{soles(p.monto)} <span className="font-normal text-slate-500">· {p.medio}</span></p>
+                    <p className="font-medium text-slate-800">{soles(p.monto)} <span className="font-normal text-slate-500">· {p.medio}</span>
+                      {p.anulacion && <span className="ml-2"><Badge tone="red">Anulado</Badge></span>}</p>
                     <p className="text-xs text-slate-500">{fmtFecha(p.fecha)} · {inscripcionDe(p.inscripcionId)?.nombrePaquete}{p.operacion && ` · Op. ${p.operacion}`}</p>
                   </div>
                   {p.comprobante && <button onClick={() => setImg(p.comprobante!)} className="rounded-lg p-1.5 text-blue-700 hover:bg-blue-50" title="Ver comprobante"><ImageIcon size={16} /></button>}

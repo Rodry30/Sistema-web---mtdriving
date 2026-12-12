@@ -30,7 +30,7 @@ export function estadoVisible(db, { rol }) {
   };
 }
 
-function registrosNuevos(propuesta, actual, campoOpcional, permiteEliminar = false) {
+function registrosNuevos(propuesta, actual, campoOpcional) {
   if (!Array.isArray(propuesta)) prohibido();
   const existentes = new Map(actual.map((fila) => [fila.id, fila]));
   const ids = new Set();
@@ -43,7 +43,7 @@ function registrosNuevos(propuesta, actual, campoOpcional, permiteEliminar = fal
       { ...fila, [campoOpcional]: fila[campoOpcional] ?? null },
     )) prohibido();
   }
-  if (!permiteEliminar && actual.some((fila) => !ids.has(fila.id))) prohibido();
+  if (actual.some((fila) => !ids.has(fila.id))) prohibido();
   return propuesta.filter((fila) => !existentes.has(fila.id));
 }
 
@@ -110,13 +110,6 @@ export function aplicarPermisos(actual, propuesta, usuario) {
   if (permisos.clases === 'completo') {
     const porId = new Map(actual.clases.map((c) => [c.id, c.inscripcionId]));
     if (siguiente.clases.some((c) => porId.has(c?.id) && porId.get(c.id) !== c.inscripcionId)) prohibido();
-  }
-  if (permisos.pagos !== 'ninguno') {
-    const nuevos = registrosNuevos(siguiente.pagos, actual.pagos, 'comprobante', permisos.pagos === 'completo');
-    const ids = new Set(nuevos.map((fila) => fila.id));
-    siguiente.pagos = siguiente.pagos.map((fila) => ids.has(fila.id)
-      ? { ...fila, registradoPor: usuario.nombre }
-      : fila);
   }
   if (permisos.inventario !== 'ninguno') {
     const nuevos = registrosNuevos(siguiente.movimientos, actual.movimientos, 'alumnoId');

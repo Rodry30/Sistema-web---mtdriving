@@ -1,5 +1,9 @@
 import pg from 'pg';
 import { errorDeAgenda } from './agenda.mjs';
+import { ErrorAplicacion } from './errores.mjs';
+import { consultaPagos, prepararPagos, registrarEventosPago } from './pagos.mjs';
+
+export { ErrorAplicacion } from './errores.mjs';
 
 const { Pool } = pg;
 export const pool = new Pool({ connectionTimeoutMillis: 5000 });
@@ -16,15 +20,8 @@ const consultas = {
   inscripciones: `SELECT i.*, row_number() OVER (
       ORDER BY i.principal DESC, i."fechaInscripcion" DESC, i.id DESC
     ) AS orden FROM inscripciones i`,
-  pagos: 'SELECT p.*, i."alumnoId" FROM pagos p JOIN inscripciones i ON i.id = p."inscripcionId"',
+  pagos: consultaPagos,
 };
-
-export class ErrorAplicacion extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 export async function transaccion(fn, begin = 'BEGIN') {
   const client = await pool.connect();
@@ -123,7 +120,7 @@ export async function escribirEstado(client, db, anterior) {
   }
 }
 
-export async function reemplazarEstado(revision, transformar, restauracion = false) {
+export async function reemplazarEstado(revision, transformar, usuario, restauracion = false) {
   if (!Number.isInteger(revision) || revision < 0) {
     throw new ErrorAplicacion(400, 'La revisión de los datos no es válida.');
   }
@@ -133,10 +130,20 @@ export async function reemplazarEstado(revision, transformar, restauracion = fal
       throw new ErrorAplicacion(409, 'Hay cambios de otra sesión. Recarga para ver los datos actuales.');
     }
     const { db } = await leerEstadoDesde(client);
-    await escribirEstado(client, transformar(db), restauracion ? undefined : db);
+    const propuesta = transformar(db);
+    if (!propuesta || typeof propuesta !== 'object') {
+      throw new ErrorAplicacion(422, 'Los datos no tienen una estructura válida de MTDRIVING.');
+    }
+    const { pagos, eventos } = prepararPagos(db.pagos, propuesta.pagos, usuario, restauracion);
+    await escribirEstado(client, { ...propuesta, pagos }, restauracion ? undefined : db);
+    await registrarEventosPago(client, eventos, usuario);
     const { rows: [siguiente] } = await client.query(
       'UPDATE estado_aplicacion SET revision = revision + 1 RETURNING revision',
     );
+    if (eventos.length || restauracion) {
+      const { rows } = await client.query(`SELECT to_jsonb(p) - 'orden' AS pago FROM (${consultaPagos}) p ORDER BY p.orden`);
+      return { ...siguiente, pagos: rows.map((r) => r.pago) };
+    }
     return siguiente;
   });
 }

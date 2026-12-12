@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { DB } from '../types';
+import type { DB, Pago } from '../types';
 import { guardar } from './repositorio';
 
-export type GuardarRemoto = (db: DB, restauracion?: boolean) => Promise<void>;
+export type GuardarRemoto = (db: DB, restauracion?: boolean) => Promise<Pago[] | undefined>;
 
 export function usePersistencia(db: DB, inicial?: DB, crearGuardado?: () => GuardarRemoto) {
   const [guardarRemoto] = useState(() => crearGuardado?.());
@@ -14,23 +14,25 @@ export function usePersistencia(db: DB, inicial?: DB, crearGuardado?: () => Guar
   const [confirmando, setConfirmando] = useState(false);
   const confirmacionActiva = useRef(false);
 
-  const confirmar = useCallback(async (base: DB, siguiente: DB, aplicar: () => void, restauracion = false) => {
+  const confirmar = useCallback(async (base: DB, siguiente: DB, aplicar: (persistido: DB) => void, restauracion = false) => {
     if (confirmacionActiva.current) throw new Error('Hay un guardado en curso.');
     confirmacionActiva.current = true;
     setConfirmando(true);
     try {
       await cola.current;
+      let persistido = siguiente;
       if (guardarRemoto) {
         if (!restauracion && confirmado.current !== base) {
           throw new Error('Hay cambios pendientes. Confirma su guardado o recarga la página antes de continuar.');
         }
-        await guardarRemoto(siguiente, restauracion);
+        const pagos = await guardarRemoto(siguiente, restauracion);
+        if (pagos) persistido = { ...siguiente, pagos };
       } else if (!guardar(siguiente)) {
         throw new Error('No se pudo guardar en el navegador.');
       }
-      confirmado.current = siguiente;
+      confirmado.current = persistido;
       setErrorGuardado('');
-      aplicar();
+      aplicar(persistido);
     } finally {
       confirmacionActiva.current = false;
       setConfirmando(false);

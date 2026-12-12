@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { GraduationCap, Wallet, CalendarDays, TrendingUp, AlertCircle, Bike, Package, Clock, CheckCircle2, ArrowUpRight } from 'lucide-react';
 import { useStore } from '../data/store';
-import { indicadores, alertasFlota, alertasStock, clasesActivas } from '../lib/reglas';
+import { indicadores, alertasFlota, alertasStock, clasesActivas, pagoVigente } from '../lib/reglas';
 import { hoy, mesDe, ultimosMeses, fmtMes, soles, fmtDiaLargo, nombreMes } from '../lib/fechas';
 import { Badge, BarChart, Card, CardHeader, Empty, StatCard } from '../components/ui';
 
@@ -10,7 +10,7 @@ export default function Panel() {
   const soloAlertas = puede('panel') === 'parcial';
   const k = indicadores(db);
   const meses = ultimosMeses(6);
-  const ingresos = meses.map((m) => ({ label: fmtMes(m), value: db.pagos.filter((p) => mesDe(p.fecha) === m).reduce((s, p) => s + p.monto, 0) }));
+  const ingresos = meses.map((m) => ({ label: fmtMes(m), value: db.pagos.filter((p) => pagoVigente(p) && mesDe(p.fecha) === m).reduce((s, p) => s + p.monto, 0) }));
   const nuevos = meses.map((m) => ({ label: fmtMes(m), value: db.alumnos.filter((a) => mesDe(a.fechaInscripcion) === m).length }));
   const mostrarAlertas = puede('flota') !== 'ninguno' || puede('inventario') !== 'ninguno';
   const flota = puede('flota') === 'ninguno' ? [] : alertasFlota(db);

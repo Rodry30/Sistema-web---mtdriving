@@ -39,6 +39,8 @@ try {
         clases: [], pagos: [], mantenimientos: [], accesorios: [], movimientos: [],
       };
       await escribirEstado(client, db);
+      await client.query(`INSERT INTO eventos_pago (pago_id, tipo, origen)
+                          SELECT id, 'registro', 'historico' FROM pagos`);
       await client.query('INSERT INTO estado_aplicacion (version) VALUES ($1)', [db.version]);
       console.log('Base de datos inicializada.');
     }

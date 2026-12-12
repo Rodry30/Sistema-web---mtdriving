@@ -87,6 +87,17 @@ export interface Clase {
 
 export type MedioPago = 'Yape' | 'Plin' | 'Efectivo' | 'Transferencia';
 
+export interface EventoPago {
+  fecha: string | null;
+  usuarioId: string | null;
+  usuario: string | null;
+  origen: 'registro' | 'historico' | 'importacion';
+}
+
+export interface AnulacionPago extends EventoPago {
+  motivo: string;
+}
+
 export interface Pago {
   id: string;
   alumnoId: string;
@@ -97,6 +108,8 @@ export interface Pago {
   fecha: string;
   comprobante?: string; // data URL
   registradoPor: string;
+  registro?: EventoPago | null;
+  anulacion?: AnulacionPago | null;
 }
 
 export interface Mantenimiento {

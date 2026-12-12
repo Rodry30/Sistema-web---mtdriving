@@ -16,6 +16,12 @@
 - Los cambios de rol y las desactivaciones revocan las sesiones existentes. La versión PostgreSQL se verificó con los cuatro roles, pagos consecutivos, préstamos, rechazo de acciones sin permiso y cierre de sesión.
 - La API valida los turnos de una hora dentro de la transacción, incluidos solapamientos, recursos activos, cupos y horas por inscripción. La interfaz espera la confirmación de PostgreSQL al guardar clases. Queda pendiente evolucionar a endpoints por operación.
 
+## Trazabilidad de pagos
+
+- La migración 004 conserva los pagos y añade `eventos_pago` para registrar altas y anulaciones. El servidor obtiene la identidad de la sesión y guarda cada evento en la misma transacción que el pago.
+- Administrador y Contabilidad pueden anular con motivo. Los pagos anulados permanecen visibles y quedan excluidos de ingresos, caja y abonos. La importación protege los pagos que ya existen.
+- El emblema de casco se usa en el acceso, la navegación y el icono del navegador. Los medios de pago tienen iconos propios en el listado y la caja.
+
 ## Estado al 5 de diciembre de 2026
 
 MTDRIVING es un prototipo para gestionar una escuela de manejo. La rama local `main` y la referencia local `origin/main` apuntaban a `42b616d` (`feat: first commit`). Los 30 archivos rastreados en el directorio coincidían con el contenido de ese commit al momento de la revisión. La aplicación vive en `mtdriving-sistema/` y el archivo `MTDRIVING_Sistema_Web.html` de la raíz es el entregable para abrir directamente en el navegador.

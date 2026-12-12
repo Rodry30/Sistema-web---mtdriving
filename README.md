@@ -67,6 +67,21 @@ La importación reemplaza el estado actual después de la confirmación y queda
 sujeta a las restricciones del esquema. Conserva el respaldo original si
 PostgreSQL rechaza algún registro.
 
+## Trazabilidad de pagos
+
+- Administrador y Contabilidad pueden **Anular** un pago con un motivo de
+  entre 5 y 300 caracteres. Coordinación puede registrar pagos y consultar
+  su historial.
+- El pago anulado conserva el monto, la inscripción, la referencia y el
+  comprobante. La caja y los ingresos se recalculan con los pagos vigentes
+  y el importe anulado vuelve al saldo pendiente de su inscripción.
+- La bitácora usa la hora del servidor y la cuenta autenticada. Los pagos
+  previos conservan el registrador disponible y su fecha de operación.
+  La fecha exacta de alta solo aparece cuando quedó registrada en la bitácora.
+- La importación conserva todos los pagos existentes. Si el respaldo omite
+  alumnos o inscripciones necesarios para esos pagos, la API lo rechaza.
+  Las anulaciones importadas quedan identificadas como tales en el historial.
+
 ## Reglas de agenda
 
 - Cada clase ocupa una hora y los turnos configurados deben empezar entre

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { DB, Usuario } from '../types';
+import type { DB, Pago, Usuario } from '../types';
 import { StoreProvider } from './store';
 import { enviar, ErrorApi, solicitar } from './api';
 import Acceso from '../pages/Acceso';
@@ -44,8 +44,9 @@ function ConexionPostgres({ children }: { children: ReactNode }) {
       <StoreProvider inicial={estado.db} sesion={{ usuario: estado.usuario, salir }} crearGuardado={() => {
         let revision = estado.revision;
         return async (db, restauracion) => {
-          const siguiente = await enviar<{ revision: number }>('/api/estado', 'PUT', { revision, db, restauracion });
+          const siguiente = await enviar<{ revision: number; pagos?: Pago[] }>('/api/estado', 'PUT', { revision, db, restauracion });
           revision = siguiente.revision;
+          return siguiente.pagos;
         };
       }}>
         {children}

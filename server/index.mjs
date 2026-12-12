@@ -83,7 +83,7 @@ const server = createServer(async (request, response) => {
       if (restauracion === true && usuario.rol !== 'admin') {
         throw new ErrorAplicacion(403, 'Solo un administrador puede restaurar un respaldo.');
       }
-      const resultado = await reemplazarEstado(revision, (actual) => aplicarPermisos(actual, db, usuario), restauracion === true);
+      const resultado = await reemplazarEstado(revision, (actual) => aplicarPermisos(actual, db, usuario), usuario, restauracion === true);
       return json(response, 200, resultado);
     }
     if (path === '/api/usuarios' && request.method === 'GET') {

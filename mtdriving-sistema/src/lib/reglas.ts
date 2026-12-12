@@ -29,11 +29,11 @@ export function precioContratado(db: DB, alumnoId: string): number {
 }
 
 export function totalPagado(db: DB, alumnoId: string): number {
-  return db.pagos.filter((p) => p.alumnoId === alumnoId).reduce((s, p) => s + p.monto, 0);
+  return db.pagos.filter((p) => p.alumnoId === alumnoId && pagoVigente(p)).reduce((s, p) => s + p.monto, 0);
 }
 
 export function saldoInscripcion(db: DB, i: Inscripcion): number {
-  const pagado = db.pagos.filter((p) => p.inscripcionId === i.id)
+  const pagado = db.pagos.filter((p) => p.inscripcionId === i.id && pagoVigente(p))
     .reduce((sum, p) => sum + Math.round(p.monto * 100), 0);
   return Math.max(0, Math.round(i.precioTotal * 100) - pagado) / 100;
 }
@@ -51,6 +51,8 @@ export function validarDni(db: DB, dni: string, excluirId?: string): string | nu
 export const clasesActivas = (cs: Clase[]) => cs.filter((c) => c.estado !== 'reprogramada');
 
 /* ---------------- Pagos (RF-18) ---------------- */
+export const pagoVigente = (pago: Pago) => !pago.anulacion;
+
 export function operacionDuplicada(db: DB, operacion: string, excluirId?: string): boolean {
   const op = operacion.trim();
   if (!op) return false;
@@ -59,7 +61,7 @@ export function operacionDuplicada(db: DB, operacion: string, excluirId?: string
 
 export function cajaPorMedio(pagos: Pago[]) {
   const out: Record<string, number> = { Yape: 0, Plin: 0, Efectivo: 0, Transferencia: 0 };
-  for (const p of pagos) out[p.medio] = (out[p.medio] ?? 0) + p.monto;
+  for (const p of pagos.filter(pagoVigente)) out[p.medio] = (out[p.medio] ?? 0) + p.monto;
   return out;
 }
 
@@ -117,7 +119,7 @@ export function indicadores(db: DB, ref = hoy()) {
   const mes = mesDe(ref);
   const ini = inicioSemana(ref);
   const fin = addDays(ini, 6);
-  const pagosMes = db.pagos.filter((p) => mesDe(p.fecha) === mes);
+  const pagosMes = db.pagos.filter((p) => pagoVigente(p) && mesDe(p.fecha) === mes);
   const interesadosMes = db.interesados.filter((i) => mesDe(i.fecha) === mes);
   const inscritosMes = interesadosMes.filter((i) => i.estado === 'inscrito').length;
   const clasesSemana = clasesActivas(db.clases).filter((c) => c.fecha >= ini && c.fecha <= fin);
