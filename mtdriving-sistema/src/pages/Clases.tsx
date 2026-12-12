@@ -20,6 +20,7 @@ export default function Clases() {
   const [vista, setVista] = useState<'dia' | 'semana'>('dia');
   const [fecha, setFecha] = useState(hoy());
   const [nueva, setNueva] = useState<NuevaClase | null>(() => {
+    if (!editable) return null;
     const al = params.get('alumno');
     const inscripcion = opcionesDeClase(db, al ?? '').find((i) => i.id === params.get('inscripcion'));
     return al ? { inscripcionId: inscripcion?.id ?? opcionesDeClase(db, al)[0]?.id ?? '', fecha: hoy(), hora: db.config.horas[0], alumnoId: al, instructorId: db.instructores.find((i) => i.activo)?.id ?? '', motoId: '' } : null;
@@ -169,7 +170,7 @@ export default function Clases() {
         </Card>
       )}
 
-      {nueva && (
+      {editable && nueva && (
         <ProgramarModal inicial={nueva} reprogramando={reprog} onClose={cerrar}
           onSaved={(f) => { setFecha(f); setVista('dia'); }} />
       )}

@@ -82,6 +82,22 @@ PostgreSQL rechaza algún registro.
   alumnos o inscripciones necesarios para esos pagos, la API lo rechaza.
   Las anulaciones importadas quedan identificadas como tales en el historial.
 
+## API y OpenAPI
+
+- Abre `http://localhost:8080/docs` para consultar Swagger UI. El contrato
+  OpenAPI está en `/api/openapi.json`. Inicia sesión en la aplicación desde
+  el mismo origen para probar operaciones protegidas.
+- `GET /api/modulos/{modulo}` devuelve las colecciones visibles del módulo.
+  `PATCH /api/modulos/{modulo}` recibe cambios por registro con su valor
+  anterior y su valor nuevo. El servidor valida la sesión, los permisos y
+  el estado de cada registro antes de guardar el conjunto en una transacción.
+- Los módulos son alumnos, interesados, agenda, pagos, flota, inventario y
+  configuración. La conversión de interesados y los movimientos de inventario
+  agrupan varios registros en un solo guardado.
+- `GET /api/estado` es la lectura inicial de la aplicación. La restauración
+  completa está en `POST /api/respaldos/restaurar`. `PUT /api/estado` se
+  conserva como interfaz de compatibilidad y está marcada como obsoleta.
+
 ## Reglas de agenda
 
 - Cada clase ocupa una hora y los turnos configurados deben empezar entre
@@ -101,12 +117,10 @@ PostgreSQL rechaza algún registro.
 - El esquema relacional `db/001-inicial.sql` separa alumnos, interesados,
   paquetes, inscripciones, clases, pagos, flota, inventario, usuarios y
   configuración. Las claves foráneas vinculan clases y pagos a la inscripción.
-- El adaptador de esta primera integración intercambia el estado que ya usa
-  la interfaz React. Cada guardado reemplaza el estado en una transacción
-  con control de revisión. Un cliente con una revisión anterior debe recargar
-  para continuar. Si tiene cambios propios, puede exportarlos antes de
-  recargar. Para una operación con edición concurrente frecuente, conviene
-  evolucionar a servicios y endpoints por operación.
+- React sigue usando una lectura inicial agrupada y guarda por módulo.
+  PostgreSQL actualiza las filas afectadas. Las escrituras concurrentes sobre
+  el mismo registro responden con un conflicto de actualización. La
+  restauración completa usa la revisión global como control adicional.
 - Desde la ficha de un alumno, **Contratar otro paquete** crea una inscripción y
   conserva las anteriores. Cada inscripción conserva el nombre, las horas y el
   precio acordados. Clases y pagos permiten elegir la inscripción, y el historial

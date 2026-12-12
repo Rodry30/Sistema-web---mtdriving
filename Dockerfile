@@ -10,7 +10,7 @@ FROM node:24-bookworm-slim
 ENV NODE_ENV=production
 WORKDIR /app/server
 COPY server/package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 COPY server/*.mjs ./
 COPY db/ /app/db/
 COPY mtdriving-sistema/src/ /app/mtdriving-sistema/src/

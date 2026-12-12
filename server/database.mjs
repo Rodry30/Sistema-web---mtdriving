@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { mismosDatos } from '../mtdriving-sistema/src/data/modulos.ts';
 import { errorDeAgenda } from './agenda.mjs';
 import { ErrorAplicacion } from './errores.mjs';
 import { consultaPagos, prepararPagos, registrarEventosPago } from './pagos.mjs';
@@ -120,13 +121,66 @@ export async function escribirEstado(client, db, anterior) {
   }
 }
 
-export async function reemplazarEstado(revision, transformar, usuario, restauracion = false) {
-  if (!Number.isInteger(revision) || revision < 0) {
+async function guardarFilas(client, tabla, filas, columnas) {
+  const asignaciones = columnas.filter((columna) => columna !== 'id' && columna !== 'orden')
+    .map((columna) => `"${columna}" = EXCLUDED."${columna}"`).join(', ');
+  await client.query(
+    `INSERT INTO ${tabla} SELECT * FROM jsonb_populate_recordset(NULL::${tabla}, $1::jsonb)
+     ON CONFLICT (id) DO UPDATE SET ${asignaciones}`,
+    [JSON.stringify(filas)],
+  );
+}
+
+async function escribirCambios(client, anterior, siguiente) {
+  validarEstado(siguiente);
+  const error = errorDeAgenda(anterior, siguiente);
+  if (error) throw new ErrorAplicacion(422, error);
+
+  const pendientes = tablas.map((tabla) => {
+    const porId = new Map(anterior[tabla].map((fila) => [fila.id, fila]));
+    const actuales = new Set(siguiente[tabla].map((fila) => fila.id));
+    const eliminadas = anterior[tabla].filter((fila) => !actuales.has(fila.id)).map((fila) => fila.id);
+    const r = siguiente[tabla].filter((fila) => !mismosDatos(porId.get(fila.id), fila));
+    return { tabla, porId, eliminadas, filas: r };
+  });
+  for (const { tabla, eliminadas } of [...pendientes].reverse()) {
+    if (eliminadas.length) await client.query(`DELETE FROM ${tabla} WHERE id = ANY($1::text[])`, [eliminadas]);
+  }
+  if (!mismosDatos(anterior.config, siguiente.config)) {
+    await client.query('DELETE FROM configuracion');
+    await insertarFilas(client, 'configuracion', [{ ...siguiente.config, id: true }]);
+  }
+  for (const { tabla, porId, filas } of pendientes) {
+    if (!filas.length) continue;
+    const { rows } = await client.query(
+      `SELECT attname FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped`, [tabla],
+    );
+    const columnas = rows.map((fila) => fila.attname);
+    const modificaciones = filas.filter((fila) => porId.has(fila.id)).map((fila) => ({ ...fila, orden: 0 }));
+    if (modificaciones.length) await guardarFilas(client, tabla, modificaciones, columnas);
+    const inserciones = filas.filter((fila) => !porId.has(fila.id));
+    if (!inserciones.length) continue;
+    if (columnas.includes('orden')) {
+      const { rows: [{ minimo, maximo }] } = await client.query(
+        `SELECT coalesce(min(orden), 0) AS minimo, coalesce(max(orden), 0) AS maximo FROM ${tabla}`,
+      );
+      const primerExistente = siguiente[tabla].findIndex((fila) => porId.has(fila.id));
+      const prefijo = new Set(siguiente[tabla].slice(0, Math.max(0, primerExistente)).map((fila) => fila.id));
+      let inicio = minimo - prefijo.size;
+      let fin = maximo + 1;
+      for (const fila of inserciones) fila.orden = prefijo.has(fila.id) ? inicio++ : fin++;
+    }
+    await guardarFilas(client, tabla, inserciones, columnas);
+  }
+}
+
+export async function reemplazarEstado(revision, transformar, usuario, restauracion = false, porRegistro = false) {
+  if (!porRegistro && (!Number.isInteger(revision) || revision < 0)) {
     throw new ErrorAplicacion(400, 'La revisión de los datos no es válida.');
   }
   return transaccion(async (client) => {
     const { rows: [actual] } = await client.query('SELECT revision FROM estado_aplicacion FOR UPDATE');
-    if (actual.revision !== revision) {
+    if (!porRegistro && actual.revision !== revision) {
       throw new ErrorAplicacion(409, 'Hay cambios de otra sesión. Recarga para ver los datos actuales.');
     }
     const { db } = await leerEstadoDesde(client);
@@ -135,13 +189,19 @@ export async function reemplazarEstado(revision, transformar, usuario, restaurac
       throw new ErrorAplicacion(422, 'Los datos no tienen una estructura válida de MTDRIVING.');
     }
     const { pagos, eventos } = prepararPagos(db.pagos, propuesta.pagos, usuario, restauracion);
-    await escribirEstado(client, { ...propuesta, pagos }, restauracion ? undefined : db);
+    const siguienteEstado = { ...propuesta, pagos };
+    if (restauracion) await escribirEstado(client, siguienteEstado);
+    else await escribirCambios(client, db, siguienteEstado);
     await registrarEventosPago(client, eventos, usuario);
     const { rows: [siguiente] } = await client.query(
       'UPDATE estado_aplicacion SET revision = revision + 1 RETURNING revision',
     );
     if (eventos.length || restauracion) {
-      const { rows } = await client.query(`SELECT to_jsonb(p) - 'orden' AS pago FROM (${consultaPagos}) p ORDER BY p.orden`);
+      const filtro = porRegistro ? 'WHERE p.id = ANY($1::text[])' : '';
+      const parametros = porRegistro ? [[...new Set(eventos.map((evento) => evento.pagoId))]] : [];
+      const { rows } = await client.query(
+        `SELECT to_jsonb(p) - 'orden' AS pago FROM (${consultaPagos}) p ${filtro} ORDER BY p.orden`, parametros,
+      );
       return { ...siguiente, pagos: rows.map((r) => r.pago) };
     }
     return siguiente;

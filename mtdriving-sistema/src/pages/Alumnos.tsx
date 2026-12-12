@@ -193,7 +193,8 @@ export function FichaAlumno() {
   const editable = puede('alumnos') === 'completo';
   const clases = db.clases.filter((c) => c.alumnoId === a.id).sort((x, y) => (y.fecha + y.hora).localeCompare(x.fecha + x.hora));
   const pagos = db.pagos.filter((p) => p.alumnoId === a.id);
-  const prestamos = prestamosPendientes(db).filter((p) => p.alumnoId === a.id);
+  const puedeVerPrestamos = puede('inventario') !== 'ninguno';
+  const prestamos = puedeVerPrestamos ? prestamosPendientes(db).filter((p) => p.alumnoId === a.id) : [];
   const s = saldo(db, a);
   const inscripciones = inscripcionesDe(db, a.id);
   const mostrarPago = puede('pagos') === 'completo' || puede('pagos') === 'parcial';
@@ -287,7 +288,7 @@ export function FichaAlumno() {
               {!pagos.length && <Empty text="Sin pagos registrados." />}
             </ul>
           </Card>
-          <Card>
+          {puedeVerPrestamos && <Card>
             <CardHeader title="Accesorios prestados" />
             <ul className="divide-y divide-slate-100">
               {prestamos.map((p) => (
@@ -295,7 +296,7 @@ export function FichaAlumno() {
               ))}
               {!prestamos.length && <Empty text="No tiene accesorios pendientes de devolución." />}
             </ul>
-          </Card>
+          </Card>}
           {a.notas && <Card className="p-5 text-sm text-slate-600"><p className="mb-1 text-xs font-semibold text-slate-500">Notas</p>{a.notas}</Card>}
         </div>
       </div>

@@ -3,12 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test agenda.test.mjs pagos.test.mjs",
+    "test": "node --test agenda.test.mjs pagos.test.mjs openapi.test.mjs",
     "start": "node index.mjs",
     "migrate": "node migrate.mjs",
-    "check": "node --check index.mjs && node --check database.mjs && node --check migrate.mjs && node --check cuentas.mjs && node --check permisos.mjs && node --check agenda.mjs && node --check pagos.mjs"
+    "check": "node --check index.mjs && node --check database.mjs && node --check migrate.mjs && node --check cuentas.mjs && node --check permisos.mjs && node --check agenda.mjs && node --check pagos.mjs && node --check rutas.mjs && node --check modulos.mjs && node --check openapi.mjs && node --check documentacion.mjs"
   },
   "dependencies": {
-    "pg": "8.16.3"
+    "pg": "8.16.3",
+    "swagger-ui-dist": "5.36.0"
   }
 }

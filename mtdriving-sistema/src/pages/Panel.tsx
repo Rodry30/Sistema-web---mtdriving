@@ -8,20 +8,11 @@ import { Badge, BarChart, Card, CardHeader, Empty, StatCard } from '../component
 export default function Panel() {
   const { db, usuario, puede } = useStore();
   const soloAlertas = puede('panel') === 'parcial';
-  const k = indicadores(db);
-  const meses = ultimosMeses(6);
-  const ingresos = meses.map((m) => ({ label: fmtMes(m), value: db.pagos.filter((p) => pagoVigente(p) && mesDe(p.fecha) === m).reduce((s, p) => s + p.monto, 0) }));
-  const nuevos = meses.map((m) => ({ label: fmtMes(m), value: db.alumnos.filter((a) => mesDe(a.fechaInscripcion) === m).length }));
   const mostrarAlertas = puede('flota') !== 'ninguno' || puede('inventario') !== 'ninguno';
   const flota = puede('flota') === 'ninguno' ? [] : alertasFlota(db);
   const stock = puede('inventario') === 'ninguno' ? [] : alertasStock(db);
   const today = hoy();
   const clasesHoy = clasesActivas(db.clases).filter((c) => c.fecha === today).sort((a, b) => a.hora.localeCompare(b.hora));
-  const alumno = (id: string) => db.alumnos.find((a) => a.id === id)?.nombres ?? '—';
-  const moto = (id: string) => db.motos.find((m) => m.id === id);
-  const canales = ['TikTok', 'WhatsApp', 'Referido', 'Otro'].map((c) => ({
-    label: c, value: db.interesados.filter((i) => i.canal === c && mesDe(i.fecha) === mesDe(today)).length,
-  }));
 
   const alertas = (
     <Card>
@@ -85,6 +76,16 @@ export default function Panel() {
       </>
     );
   }
+
+  const k = indicadores(db);
+  const meses = ultimosMeses(6);
+  const ingresos = meses.map((m) => ({ label: fmtMes(m), value: db.pagos.filter((p) => pagoVigente(p) && mesDe(p.fecha) === m).reduce((s, p) => s + p.monto, 0) }));
+  const nuevos = meses.map((m) => ({ label: fmtMes(m), value: db.alumnos.filter((a) => mesDe(a.fechaInscripcion) === m).length }));
+  const alumno = (id: string) => db.alumnos.find((a) => a.id === id)?.nombres ?? '—';
+  const moto = (id: string) => db.motos.find((m) => m.id === id);
+  const canales = ['TikTok', 'WhatsApp', 'Referido', 'Otro'].map((c) => ({
+    label: c, value: db.interesados.filter((i) => i.canal === c && mesDe(i.fecha) === mesDe(today)).length,
+  }));
 
   return (
     <>

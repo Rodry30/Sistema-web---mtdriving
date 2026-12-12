@@ -11,16 +11,23 @@
 - El despliegue Docker inicia la API Node.js y PostgreSQL 17. La base aplica las migraciones de `db/` antes de servir la interfaz. La aplicación queda en el puerto local configurado en `.env`.
 - Docker compila React en modo PostgreSQL. El desarrollo con Vite y el HTML portátil se mantienen como demo local. `.env.example` documenta las variables y `.env` queda fuera de Git y de la imagen.
 - El esquema separa las inscripciones del alumno. Las clases y los pagos apuntan a la inscripción. La migración 003 permite contratar varias inscripciones desde la ficha del alumno y conserva las clases y pagos vinculados a la inscripción original.
-- El guardado usa transacciones y control de revisión. Se verificaron el arranque de Docker, la lectura y escritura de la API, el conflicto concurrente, la reversión por clave foránea, la semilla demostrativa, la repetición de la migración y la generación de un respaldo. También compilaron ambos modos y se verificó el alta de un interesado desde un navegador con tamaño móvil y su lectura desde otra sesión.
+- El guardado por módulo usa transacciones y compara las filas afectadas. La restauración usa control de revisión global. Se verificaron el arranque de Docker, la lectura y escritura de la API, el conflicto concurrente, la reversión por clave foránea, la semilla demostrativa, la repetición de la migración y la generación de un respaldo. También compilaron ambos modos y se verificó el alta de un interesado desde un navegador con tamaño móvil y su lectura desde otra sesión.
 - La migración `db/002-cuentas.sql` crea cuentas individuales y sesiones. Docker crea el primer administrador con `ADMIN_INICIAL_*` en `.env`. El módulo Usuarios permite registrar cuentas, asignar los cuatro roles y cambiar el estado de acceso. La API protege escrituras y oculta los datos fuera del rol. El HTML portátil mantiene los perfiles de demostración.
 - Los cambios de rol y las desactivaciones revocan las sesiones existentes. La versión PostgreSQL se verificó con los cuatro roles, pagos consecutivos, préstamos, rechazo de acciones sin permiso y cierre de sesión.
-- La API valida los turnos de una hora dentro de la transacción, incluidos solapamientos, recursos activos, cupos y horas por inscripción. La interfaz espera la confirmación de PostgreSQL al guardar clases. Queda pendiente evolucionar a endpoints por operación.
+- La API valida los turnos de una hora dentro de la transacción, incluidos solapamientos, recursos activos, cupos y horas por inscripción. La interfaz espera la confirmación de PostgreSQL al guardar clases. El guardado operativo usa cambios por registro a través de módulos, con conflictos por registro y documentación en `/docs`.
 
 ## Trazabilidad de pagos
 
 - La migración 004 conserva los pagos y añade `eventos_pago` para registrar altas y anulaciones. El servidor obtiene la identidad de la sesión y guarda cada evento en la misma transacción que el pago.
 - Administrador y Contabilidad pueden anular con motivo. Los pagos anulados permanecen visibles y quedan excluidos de ingresos, caja y abonos. La importación protege los pagos que ya existen.
 - El emblema de casco se usa en el acceso, la navegación y el icono del navegador. Los medios de pago tienen iconos propios en el listado y la caja.
+
+## Validación integral de roles al 12 de diciembre de 2026
+
+- Se validaron inicio y cierre de sesión con Administrador, Coordinador, Contabilidad y Mantenimiento en Docker con PostgreSQL y datos de prueba. La matriz automatizada ejecutó 114 solicitudes a la API, incluyó operaciones permitidas, rechazos por rol, ocultación de datos y revocación de sesiones.
+- En navegador se comprobaron los módulos habilitados, las redirecciones de rutas restringidas y una operación principal de cada rol. Se corrigieron el panel de Mantenimiento con alumnos inscritos, el formulario de agenda accesible por enlace directo para Contabilidad y la visibilidad del apartado de préstamos en la ficha del alumno.
+- Pasaron las 13 pruebas del servidor. Se reconstruyeron la imagen Docker y el HTML portátil y se actualizó la instancia Docker local.
+- Para repetir la matriz API, ejecuta `node scripts/verificar-roles.mjs` contra una instancia Docker aislada con base propia, sin datos de demostración, en un puerto local de 18000 a 18999. Configura `MTD_ROLES_PUERTO`, `ADMIN_INICIAL_CORREO` y `ADMIN_INICIAL_CLAVE` con los valores de esa instancia de prueba. El script crea datos de prueba.
 
 ## Estado al 5 de diciembre de 2026
 

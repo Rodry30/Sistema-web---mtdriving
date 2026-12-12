@@ -1,11 +1,9 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { ErrorAplicacion, leerEstado, pool, reemplazarEstado } from './database.mjs';
-
-import { aplicarPermisos, estadoVisible } from './permisos.mjs';
-import {
-  autenticar, cerrarSesion, editarCuenta, escribirCookie, iniciarSesion, listarCuentas, registrarCuenta,
-} from './cuentas.mjs';
+import { ErrorAplicacion } from './errores.mjs';
+import { rutasApi } from './rutas.mjs';
+import { servirDocumentacion } from './documentacion.mjs';
+import { openapi } from './openapi.mjs';
 
 const maxBytes = 20 * 1024 * 1024;
 
@@ -55,51 +53,10 @@ const server = createServer(async (request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   const path = new URL(request.url, 'http://localhost').pathname;
   try {
-    if (request.method === 'GET' && path === '/api/health') {
-      await pool.query('SELECT revision FROM estado_aplicacion');
-      return json(response, 200, { status: 'ok' });
-    }
-    if (request.method === 'POST' && path === '/api/auth/login') {
-      const datos = await leerJson(request, 16 * 1024);
-      const { token, usuario } = await iniciarSesion(request, datos ?? {});
-      escribirCookie(response, token);
-      return json(response, 200, { usuario });
-    }
-    if (request.method === 'POST' && path === '/api/auth/logout') {
-      await leerJson(request, 16 * 1024);
-      await cerrarSesion(request);
-      escribirCookie(response);
-      return json(response, 200, { ok: true });
-    }
-    if (request.method === 'GET' && path === '/api/estado') {
-      const usuario = await autenticar(request);
-      const { db, revision } = await leerEstado();
-      return json(response, 200, { usuario, revision, db: estadoVisible(db, usuario) });
-    }
-    if (request.method === 'PUT' && path === '/api/estado') {
-      await autenticar(request);
-      const { revision, db, restauracion } = (await leerJson(request)) ?? {};
-      const usuario = await autenticar(request);
-      if (restauracion === true && usuario.rol !== 'admin') {
-        throw new ErrorAplicacion(403, 'Solo un administrador puede restaurar un respaldo.');
-      }
-      const resultado = await reemplazarEstado(revision, (actual) => aplicarPermisos(actual, db, usuario), usuario, restauracion === true);
-      return json(response, 200, resultado);
-    }
-    if (path === '/api/usuarios' && request.method === 'GET') {
-      return json(response, 200, await listarCuentas(await autenticar(request)));
-    }
-    if (path === '/api/usuarios' && request.method === 'POST') {
-      const usuario = await autenticar(request);
-      const datos = await leerJson(request, 16 * 1024);
-      return json(response, 201, await registrarCuenta(usuario, datos ?? {}));
-    }
-    const cuenta = /^\/api\/usuarios\/([0-9a-f-]+)$/i.exec(path);
-    if (cuenta && request.method === 'PATCH') {
-      const usuario = await autenticar(request);
-      const datos = await leerJson(request, 16 * 1024);
-      return json(response, 200, await editarCuenta(usuario, cuenta[1], datos ?? {}));
-    }
+    if (request.method === 'GET' && path === '/api/openapi.json') return json(response, 200, openapi);
+    if (request.method === 'GET' && await servirDocumentacion(path, response)) return;
+    const operacion = await rutasApi(request, response, path, leerJson);
+    if (operacion) return json(response, ...operacion);
     const archivo = archivos.get(path);
     if (archivo && request.method === 'GET') {
       const [nombre, tipo] = archivo;

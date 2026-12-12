@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { DB, Pago, Usuario } from '../types';
 import { StoreProvider } from './store';
 import { enviar, ErrorApi, solicitar } from './api';
+import { cambiosDeEstado, moduloParaCambios, type Cambio, type ModuloApi } from './modulos';
 import Acceso from '../pages/Acceso';
 
 interface EstadoServidor {
@@ -43,10 +44,40 @@ function ConexionPostgres({ children }: { children: ReactNode }) {
     return (
       <StoreProvider inicial={estado.db} sesion={{ usuario: estado.usuario, salir }} crearGuardado={() => {
         let revision = estado.revision;
+        let confirmado = estado.db;
         return async (db, restauracion) => {
-          const siguiente = await enviar<{ revision: number; pagos?: Pago[] }>('/api/estado', 'PUT', { revision, db, restauracion });
-          revision = siguiente.revision;
-          return siguiente.pagos;
+          if (restauracion) {
+            const resultado = await enviar<{ revision: number; pagos: Pago[] }>('/api/respaldos/restaurar', 'POST', { revision, db });
+            revision = resultado.revision;
+            confirmado = { ...db, pagos: resultado.pagos };
+            return resultado.pagos;
+          }
+          const cambios = cambiosDeEstado(confirmado, db);
+          if (!cambios.length) return;
+          const modulo = moduloParaCambios(cambios);
+          const grupos = new Map<ModuloApi, Cambio[]>();
+          if (!modulo) {
+            for (const cambio of cambios) {
+              const nombre = moduloParaCambios([cambio]);
+              if (!nombre) throw new Error('Esta operación no tiene un módulo de guardado asignado.');
+              const grupo = grupos.get(nombre) ?? [];
+              grupo.push(cambio);
+              grupos.set(nombre, grupo);
+            }
+          }
+          const resultado = await enviar<{ revision: number; pagos?: Pago[] }>(
+            modulo ? `/api/modulos/${modulo}` : '/api/modulos/lote', 'PATCH',
+            modulo ? { cambios } : { operaciones: [...grupos].map(([modulo, cambios]) => ({ modulo, cambios })) },
+          );
+          revision = resultado.revision;
+          if (!resultado.pagos) {
+            confirmado = db;
+            return;
+          }
+          const porId = new Map(resultado.pagos.map((pago) => [pago.id, pago]));
+          const pagos = db.pagos.map((pago) => porId.get(pago.id) ?? pago);
+          confirmado = { ...db, pagos };
+          return pagos;
         };
       }}>
         {children}
